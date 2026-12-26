@@ -1,0 +1,200 @@
+export const COLUMN_IDS = ["todo", "in_progress", "done"] as const;
+
+export type ColumnId = (typeof COLUMN_IDS)[number];
+
+export function isColumnId(value: unknown): value is ColumnId {
+  return typeof value === "string" && (COLUMN_IDS as readonly string[]).includes(value);
+}
+
+export interface Column {
+  id: ColumnId;
+  title: string;
+  position: string;
+}
+
+export const PRIORITIES = ["low", "medium", "high"] as const;
+export type Priority = (typeof PRIORITIES)[number];
+
+export interface Task {
+  id: string;
+  title: string;
+  description: string;
+  status: ColumnId;
+  priority: Priority;
+  /** Local datetime string `YYYY-MM-DDTHH:mm` or null */
+  deadline: string | null;
+  /** Fractional-indexing key for stable ordering within a column */
+  position: string;
+  createdAt: string;
+  updatedAt: string;
+  completedAt: string | null;
+}
+
+export interface CreateTaskInput {
+  title: string;
+  description?: string;
+  status?: ColumnId;
+  priority?: Priority;
+  deadline?: string | null;
+}
+
+export interface UpdateTaskInput {
+  title?: string;
+  description?: string;
+  status?: ColumnId;
+  priority?: Priority;
+  deadline?: string | null;
+}
+
+export type ThemeMode = "light" | "dark" | "system";
+
+export type SortMode = "manual" | "priority" | "deadline" | "created" | "title";
+
+export type DeadlineFilter =
+  | "all"
+  | "overdue"
+  | "today"
+  | "week"
+  | "has_deadline"
+  | "no_deadline";
+
+export interface FilterState {
+  search: string;
+  priorities: Priority[];
+  deadline: DeadlineFilter;
+  sortMode: SortMode;
+}
+
+export type ShortcutPreset = "Ctrl+Shift+Space" | "Ctrl+Alt+T" | "Ctrl+Shift+J";
+
+export type Language = "id" | "en";
+
+export interface AppSettings {
+  language: Language;
+  theme: ThemeMode;
+  alwaysOnTop: boolean;
+  launchOnStartup: boolean;
+  closeToTray: boolean;
+  showProgress: boolean;
+  compactMode: boolean;
+  collapsedColumns: Record<ColumnId, boolean>;
+  deadlineNotifications: boolean;
+  globalShortcutEnabled: boolean;
+  globalShortcut: ShortcutPreset;
+  defaultPriority: Priority;
+}
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  language: "id",
+  theme: "light",
+  alwaysOnTop: false,
+  launchOnStartup: false,
+  closeToTray: true,
+  showProgress: true,
+  compactMode: false,
+  collapsedColumns: {
+    todo: false,
+    in_progress: false,
+    done: false,
+  },
+  deadlineNotifications: false,
+  globalShortcutEnabled: false,
+  globalShortcut: "Ctrl+Shift+Space",
+  defaultPriority: "medium",
+};
+
+export const DEFAULT_COLUMN_TITLES: Record<ColumnId, string> = {
+  todo: "To Do",
+  in_progress: "In Progress",
+  done: "Done",
+};
+
+export const DEFAULT_COLUMNS: Column[] = [
+  { id: "todo", title: "To Do", position: "a0" },
+  { id: "in_progress", title: "In Progress", position: "a1" },
+  { id: "done", title: "Done", position: "a2" },
+];
+
+export interface FilterStateSnapshot extends FilterState {}
+
+export const DEFAULT_FILTER_STATE: FilterStateSnapshot = {
+  search: "",
+  priorities: [],
+  deadline: "all",
+  sortMode: "manual",
+};
+
+// ---- Cloud collaboration & auth domain types ----
+
+export interface UserProfile {
+  id: string;
+  email: string;
+  name: string;
+  picture: string;
+  createdAt?: string;
+}
+
+export interface GroupMember {
+  id: string;
+  name: string;
+  email: string;
+  picture: string;
+  role: "owner" | "editor";
+  joinedAt: string;
+  online: boolean;
+}
+
+export type GroupRole = "owner" | "editor";
+
+export interface CloudGroup {
+  id: string;
+  code: string;
+  name: string;
+  role: GroupRole | null;
+  memberCount: number;
+  createdAt: string;
+  members: GroupMember[];
+  onlineUserIds: string[];
+}
+
+export interface ChatMessage {
+  id: string;
+  groupId: string;
+  userId: string;
+  userName: string;
+  userPicture?: string;
+  text: string;
+  clientId?: string | null;
+  createdAt: string;
+}
+
+export type ActivityAction =
+  | "task.created"
+  | "task.updated"
+  | "task.deleted"
+  | "task.restored"
+  | "task.moved"
+  | "task.reordered"
+  | "column.renamed"
+  | "column.moved"
+  | "group.created"
+  | "group.renamed"
+  | "member.joined"
+  | "member.removed"
+  | "member.left"
+  | "group.synced"
+  | string;
+
+export interface ActivityEntry {
+  id: string;
+  groupId: string;
+  userId: string;
+  userName: string;
+  action: string;
+  summary: string;
+  entityId?: string | null;
+  createdAt: string;
+}
+
+/** Sentinel ID for the local offline Personal board (backed by SQLite, not cloud). */
+export const PERSONAL_GROUP_ID = "local-personal";

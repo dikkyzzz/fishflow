@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: fishflow-cloud
+    runtime: docker
+    rootDir: server
+    dockerfilePath: ./Dockerfile
+    plan: starter
+    healthCheckPath: /health
+    envVars:
+      - key: TASKFLOW_SERVER_DB
+        value: /data/fishflow-server.db
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      # Optional: only set if you registered a Web application OAuth client with a client secret.
+      # - key: GOOGLE_CLIENT_SECRET
+      #   sync: false
+    disk:
+      name: fishflow-data
+      mountPath: /data
+      sizeGB: 1

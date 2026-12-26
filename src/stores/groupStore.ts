@@ -1,0 +1,873 @@
+import { create } from "zustand";
+import { toast } from "sonner";
+import type {
+  ActivityEntry,
+  ChatMessage,
+  CloudGroup,
+  Column,
+  Task,
+  UserProfile,
+} from "@/types";
+import { PERSONAL_GROUP_ID } from "@/types";
+import { DEFAULT_COLUMNS } from "@/types";
+import { cloudApi, CloudApiError, toWebSocketUrl } from "@/cloud/http";
+import {
+  clearStoredSession,
+  loadCloudPrefs,
+  loadStoredSession,
+  normalizeServerUrl,
+  saveCloudPrefs,
+  saveStoredSession,
+  type CloudPrefs,
+} from "@/db/cloudAuth";
+import { cancelGoogleOAuthPkce, startGoogleOAuthPkce } from "@/cloud/googleAuth";
+import {
+  setCloudBoardMode,
+  type BoardOpName,
+} from "@/cloud/syncBridge";
+import { useTaskStore } from "@/stores/taskStore";
+import { sortByPosition } from "@/lib/ordering";
+import { createId } from "@/lib/utils";
+import { getCurrentLanguage, t } from "@/i18n";
+import { applyBoardOpToState } from "@/lib/cloudBoardReducer";
+
+type ConnectionStatus = "offline" | "connecting" | "online" | "reconnecting";
+
+interface GroupStoreState {
+  hydrated: boolean;
+  serverUrl: string;
+  googleClientId: string;
+  serverReachable: boolean | null;
+  oauthConfiguredOnServer: boolean;
+
+  user: UserProfile | null;
+  token: string | null;
+  signingIn: boolean;
+
+  groups: CloudGroup[];
+  groupsLoading: boolean;
+  activeGroupId: string; // PERSONAL_GROUP_ID or cloud group UUID
+  connectionStatus: ConnectionStatus;
+  revision: number;
+
+  messages: ChatMessage[];
+  logs: ActivityEntry[];
+  unreadChatCount: number;
+  rightPanelOpen: boolean;
+  rightPanelTab: "chat" | "logs";
+
+  authDialogOpen: boolean;
+  groupManageOpen: boolean;
+  createGroupOpen: boolean;
+  joinGroupOpen: boolean;
+
+  hydrateCloud: () => Promise<void>;
+  setServerUrl: (url: string) => Promise<void>;
+  setGoogleClientId: (clientId: string) => Promise<void>;
+  checkServerConnection: () => Promise<boolean>;
+  signInWithGoogle: () => Promise<boolean>;
+  cancelSignIn: () => Promise<void>;
+  signOut: () => Promise<void>;
+  refreshGroups: () => Promise<void>;
+
+  createGroup: (name: string) => Promise<CloudGroup | null>;
+  joinGroup: (code: string) => Promise<CloudGroup | null>;
+  renameGroup: (groupId: string, name: string) => Promise<boolean>;
+  regenerateInviteCode: (groupId: string) => Promise<void>;
+  removeMember: (groupId: string, userId: string) => Promise<void>;
+  leaveGroup: (groupId: string) => Promise<void>;
+  deleteGroup: (groupId: string) => Promise<void>;
+
+  selectPersonalBoard: () => Promise<void>;
+  selectCloudGroup: (groupId: string) => Promise<void>;
+  importPersonalTasksToActiveGroup: () => Promise<number>;
+
+  sendChatMessage: (text: string) => void;
+  markChatRead: () => void;
+  setRightPanelOpen: (open: boolean) => void;
+  setRightPanelTab: (tab: "chat" | "logs") => void;
+  setAuthDialogOpen: (open: boolean) => void;
+  setGroupManageOpen: (open: boolean) => void;
+  setCreateGroupOpen: (open: boolean) => void;
+  setJoinGroupOpen: (open: boolean) => void;
+}
+
+const CLIENT_ID_STORAGE = "taskflow.cloud.clientId";
+
+function getOrCreateClientInstanceId(): string {
+  try {
+    const existing = sessionStorage.getItem(CLIENT_ID_STORAGE);
+    if (existing) return existing;
+    const created = createId();
+    sessionStorage.setItem(CLIENT_ID_STORAGE, created);
+    return created;
+  } catch {
+    return createId();
+  }
+}
+
+let ws: WebSocket | null = null;
+let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+let pingTimer: ReturnType<typeof setInterval> | null = null;
+let reconnectAttempts = 0;
+let manualClose = false;
+
+function cleanupSocket() {
+  manualClose = true;
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  }
+  if (pingTimer) {
+    clearInterval(pingTimer);
+    pingTimer = null;
+  }
+  if (ws) {
+    try {
+      ws.close();
+    } catch {
+      // ignore
+    }
+    ws = null;
+  }
+}
+
+function applyBoardFromServer(columns: Column[], tasks: Task[]) {
+  const safeCols = columns.length === 3 ? sortByPosition(columns) : DEFAULT_COLUMNS;
+  useTaskStore.setState({
+    tasks: sortByPosition(tasks),
+    columns: safeCols,
+    hydrated: true,
+    loading: false,
+    error: null,
+  });
+}
+
+/** Apply an incremental board operation from another group member. */
+function applyRemoteBoardOp(op: BoardOpName, payload: Record<string, unknown>) {
+  const { tasks, columns } = useTaskStore.getState();
+  const next = applyBoardOpToState({ tasks, columns }, op, payload);
+  useTaskStore.setState({ tasks: next.tasks, columns: next.columns });
+}
+
+async function loadGroupSideData(set: (partial: Partial<GroupStoreState>) => void, get: () => GroupStoreState, groupId: string) {
+  const { token, serverUrl } = get();
+  if (!token || groupId === PERSONAL_GROUP_ID) return;
+  try {
+    const [msgRes, logRes, groupRes] = await Promise.all([
+      cloudApi.getMessages(serverUrl, token, groupId),
+      cloudApi.getLogs(serverUrl, token, groupId),
+      cloudApi.getGroup(serverUrl, token, groupId),
+    ]);
+    if (get().activeGroupId !== groupId) return;
+    set({ messages: msgRes.messages, logs: logRes.entries });
+    updateGroupInList(set, get, groupRes.group);
+  } catch (err) {
+    console.warn("Failed to load group side data:", err);
+  }
+}
+
+function updateGroupInList(
+  set: (partial: Partial<GroupStoreState>) => void,
+  get: () => GroupStoreState,
+  partialGroup: Partial<CloudGroup> & { id: string },
+) {
+  const groups = get().groups.map((g) => {
+    if (g.id !== partialGroup.id) return g;
+    const merged: CloudGroup = { ...g, ...partialGroup };
+    // Broadcasts sometimes carry role: null — keep the viewer's own membership role
+    merged.role = partialGroup.role ?? g.role;
+    if (partialGroup.members) merged.memberCount = partialGroup.members.length;
+    return merged;
+  });
+  set({ groups });
+}
+
+function connectWebSocket(set: (partial: Partial<GroupStoreState>) => void, get: () => GroupStoreState) {
+  cleanupSocket();
+  const { token, serverUrl, activeGroupId } = get();
+  if (!token || activeGroupId === PERSONAL_GROUP_ID) {
+    set({ connectionStatus: "offline" });
+    return;
+  }
+
+  manualClose = false;
+  set({ connectionStatus: reconnectAttempts > 0 ? "reconnecting" : "connecting" });
+
+  const socket = new WebSocket(toWebSocketUrl(serverUrl, token));
+  ws = socket;
+
+  socket.onopen = () => {
+    if (ws !== socket) return;
+    reconnectAttempts = 0;
+    set({ connectionStatus: "online" });
+    socket.send(JSON.stringify({ type: "subscribe", groupIds: get().groups.map((g) => g.id) }));
+    const activeId = get().activeGroupId;
+    if (activeId !== PERSONAL_GROUP_ID) {
+      socket.send(JSON.stringify({ type: "request-board", groupId: activeId }));
+    }
+    pingTimer = setInterval(() => {
+      if (ws === socket && socket.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({ type: "ping" }));
+      }
+    }, 25_000);
+  };
+
+  socket.onmessage = (ev) => {
+    if (ws !== socket) return;
+    let msg: Record<string, unknown>;
+    try {
+      msg = JSON.parse(String(ev.data));
+    } catch {
+      return;
+    }
+    const currentGroupId = get().activeGroupId;
+
+    switch (msg.type) {
+      case "board-op": {
+        const gid = String(msg.groupId);
+        if (gid !== currentGroupId || currentGroupId === PERSONAL_GROUP_ID) return;
+        const origin = msg.originClientId as string | null | undefined;
+        const myClientId = getOrCreateClientInstanceId();
+        if (origin === myClientId) {
+          // Already applied optimistically on this client
+          set({ revision: Number(msg.revision) || get().revision });
+          return;
+        }
+        applyRemoteBoardOp(msg.op as BoardOpName, (msg.payload || {}) as Record<string, unknown>);
+        set({ revision: Number(msg.revision) || get().revision });
+        break;
+      }
+
+      case "board-snapshot":
+      case "board-sync-needed": {
+        const gid = String(msg.groupId);
+        if (gid !== currentGroupId || currentGroupId === PERSONAL_GROUP_ID) break;
+        const board = msg.board as { columns: Column[]; tasks: Task[]; revision: number } | undefined;
+        if (board && Array.isArray(board.tasks) && Array.isArray(board.columns)) {
+          applyBoardFromServer(board.columns, board.tasks);
+          set({ revision: board.revision });
+        }
+        break;
+      }
+
+      case "chat-message": {
+        const m = msg.message as ChatMessage | undefined;
+        if (!m) break;
+        const isActiveGroup = m.groupId === currentGroupId;
+        const prev = get().messages;
+        if (isActiveGroup) {
+          const exists = prev.some((x) => x.id === m.id || (m.clientId && x.clientId === m.clientId));
+          const nextList = exists ? prev.filter((x) => x.id !== m.id) : [...prev, m];
+          set({
+            messages: nextList.slice(-300),
+            unreadChatCount: get().rightPanelOpen && get().rightPanelTab === "chat" ? 0 : get().unreadChatCount + (m.userId !== get().user?.id ? 1 : 0),
+          });
+        }
+        if (m.userId !== get().user?.id && !(get().rightPanelOpen && get().rightPanelTab === "chat" && isActiveGroup)) {
+          toast.message(m.userName, {
+            description: m.text.slice(0, 120),
+            duration: 3500,
+          });
+        }
+        break;
+      }
+
+      case "activity-added": {
+        const e = msg.entry as ActivityEntry | undefined;
+        if (e && e.groupId === currentGroupId) {
+          const list = [e, ...get().logs.filter((x) => x.id !== e.id)];
+          set({ logs: list.slice(0, 300) });
+        }
+        break;
+      }
+
+      case "presence": {
+        const gid = String(msg.groupId || "");
+        const onlineUserIds = Array.isArray(msg.onlineUserIds) ? (msg.onlineUserIds as string[]) : [];
+        const members = Array.isArray(msg.members) ? (msg.members as CloudGroup["members"]) : undefined;
+        const groups = get().groups.map((g) =>
+          g.id === gid
+            ? {
+                ...g,
+                onlineUserIds,
+                members: members
+                  ? members.map((m) => ({ ...m, online: onlineUserIds.includes(m.id) }))
+                  : g.members.map((m) => ({ ...m, online: onlineUserIds.includes(m.id) })),
+              }
+            : g,
+        );
+        set({ groups });
+        break;
+      }
+
+      case "group-updated": {
+        const g = msg.group as Partial<CloudGroup> & { id: string };
+        if (g && g.id) updateGroupInList(set, get, g);
+        if (g && g.id === currentGroupId) {
+          // Refresh full group record (roles/membership) if needed
+          const { token, serverUrl } = get();
+          if (token) {
+            void cloudApi
+              .getGroup(serverUrl, token, g.id)
+              .then((res) => {
+                if (get().activeGroupId === g.id || get().groups.some((x) => x.id === g.id)) {
+                  updateGroupInList(set, get, res.group);
+                }
+              })
+              .catch(() => {});
+          }
+        }
+        break;
+      }
+
+      case "membership-removed": {
+        const gid = String(msg.groupId);
+        const uid = String(msg.userId);
+        if (uid === get().user?.id) {
+          set({ groups: get().groups.filter((g) => g.id !== gid) });
+          if (gid === currentGroupId) {
+            toast.info(t("group.kickedNotice"));
+            void get().selectPersonalBoard();
+          }
+        } else {
+          void get().refreshGroups();
+        }
+        break;
+      }
+
+      case "group-deleted": {
+        const gid = String(msg.groupId);
+        set({ groups: get().groups.filter((g) => g.id !== gid) });
+        if (gid === currentGroupId) {
+          toast.info(t("group.groupDeletedNotice"));
+          void get().selectPersonalBoard();
+        }
+        break;
+      }
+
+      case "op-rejected": {
+        const gid = String(msg.groupId || "");
+        const errorMsg = String(msg.error || "Operasi ditolak server");
+        console.warn("[Cloud op rejected]", errorMsg);
+        if (gid === currentGroupId && currentGroupId !== PERSONAL_GROUP_ID) {
+          const { token, serverUrl } = get();
+          if (token) {
+            void cloudApi
+              .getBoard(serverUrl, token, currentGroupId)
+              .then((board) => applyBoardFromServer(board.columns, board.tasks))
+              .catch(() => {});
+          }
+        }
+        break;
+      }
+
+      case "error": {
+        const errorMsg = String(msg.error || "");
+        if (errorMsg) console.warn("[Cloud WS error]", errorMsg);
+        break;
+      }
+    }
+  };
+
+  socket.onclose = () => {
+    if (ws !== socket) return;
+    ws = null;
+    if (pingTimer) {
+      clearInterval(pingTimer);
+      pingTimer = null;
+    }
+    if (manualClose || !get().token || get().activeGroupId === PERSONAL_GROUP_ID) {
+      set({ connectionStatus: "offline" });
+      return;
+    }
+    reconnectAttempts += 1;
+    set({ connectionStatus: "reconnecting" });
+    const delay = Math.min(15000, 800 * Math.pow(1.6, reconnectAttempts - 1));
+    reconnectTimer = setTimeout(() => {
+      if (!manualClose && get().activeGroupId !== PERSONAL_GROUP_ID) {
+        connectWebSocket(set, get);
+      }
+    }, delay);
+  };
+
+  socket.onerror = () => {
+    // handled by onclose
+  };
+}
+
+async function sendBoardOpViaTransport(
+  get: () => GroupStoreState,
+  op: BoardOpName,
+  payload: Record<string, unknown>,
+): Promise<boolean> {
+  const { activeGroupId, token, serverUrl } = get();
+  if (activeGroupId === PERSONAL_GROUP_ID || !token) return false;
+  const clientId = getOrCreateClientInstanceId();
+
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(
+      JSON.stringify({
+        type: "board-op",
+        groupId: activeGroupId,
+        op,
+        payload,
+        originClientId: clientId,
+        clientMutationId: createId(),
+      }),
+    );
+    return true;
+  }
+
+  // Fallback over HTTP when WS is reconnecting
+  try {
+    const res = await cloudApi.postOp(serverUrl, token, activeGroupId, op, payload, clientId);
+    if (res.board) useGroupStore.setState({ revision: res.board.revision });
+    return true;
+  } catch (err) {
+    toast.error(getCurrentLanguage() === "en" ? "Failed to sync group changes" : "Gagal mengirim perubahan ke grup", {
+      description: err instanceof Error ? err.message : String(err),
+    });
+    return false;
+  }
+}
+
+export const useGroupStore = create<GroupStoreState>((set, get) => ({
+  hydrated: false,
+  serverUrl: "http://127.0.0.1:8787",
+  googleClientId: "",
+  serverReachable: null,
+  oauthConfiguredOnServer: false,
+  user: null,
+  token: null,
+  signingIn: false,
+  groups: [],
+  groupsLoading: false,
+  activeGroupId: PERSONAL_GROUP_ID,
+  connectionStatus: "offline",
+  revision: 0,
+  messages: [],
+  logs: [],
+  unreadChatCount: 0,
+  rightPanelOpen: false,
+  rightPanelTab: "chat",
+  authDialogOpen: false,
+  groupManageOpen: false,
+  createGroupOpen: false,
+  joinGroupOpen: false,
+
+  hydrateCloud: async () => {
+    const prefs: CloudPrefs = await loadCloudPrefs();
+    set({
+      serverUrl: prefs.serverUrl,
+      googleClientId: prefs.googleClientId,
+    });
+
+    // Try restoring session
+    const stored = await loadStoredSession();
+    if (stored) {
+      const serverUrl = stored.serverUrl || prefs.serverUrl;
+      try {
+        const { user } = await cloudApi.me(serverUrl, stored.token);
+        try {
+          localStorage.setItem("taskflow.lastUserName", user.name);
+        } catch {
+          // ignore
+        }
+        set({ token: stored.token, user, serverUrl });
+        await saveStoredSession({ token: stored.token, user, serverUrl });
+        await get().refreshGroups();
+      } catch (err) {
+        if (err instanceof CloudApiError && err.status === 401) {
+          await clearStoredSession();
+        } else {
+          // Offline or server not reachable — keep token so it retries later, stay on Personal board
+          set({ token: stored.token, user: stored.user, serverUrl });
+          await get().refreshGroups();
+        }
+      }
+    }
+
+    await get().checkServerConnection();
+    set({ hydrated: true });
+  },
+
+  setServerUrl: async (url) => {
+    const clean = normalizeServerUrl(url) || "http://127.0.0.1:8787";
+    set({ serverUrl: clean });
+    await saveCloudPrefs({ serverUrl: clean, googleClientId: get().googleClientId });
+    await get().checkServerConnection();
+    const token = get().token;
+    if (token) {
+      try {
+        const { user } = await cloudApi.me(clean, token);
+        await saveStoredSession({ token, user, serverUrl: clean });
+        await get().refreshGroups();
+      } catch {
+        // session belongs to a different server
+        await get().signOut();
+      }
+    }
+  },
+
+  setGoogleClientId: async (clientId) => {
+    const clean = clientId.trim();
+    set({ googleClientId: clean });
+    await saveCloudPrefs({ serverUrl: get().serverUrl, googleClientId: clean });
+  },
+
+  checkServerConnection: async () => {
+    try {
+      await cloudApi.health(get().serverUrl);
+      const cfg = await cloudApi.getConfig(get().serverUrl);
+      set({
+        serverReachable: true,
+        oauthConfiguredOnServer: cfg.oauthConfigured,
+        googleClientId: cfg.googleClientId || get().googleClientId,
+      });
+      return true;
+    } catch {
+      set({ serverReachable: false });
+      return false;
+    }
+  },
+
+  signInWithGoogle: async () => {
+    if (get().signingIn) return false;
+    set({ signingIn: true });
+    try {
+      let clientId = get().googleClientId.trim();
+      // Check server config if not provided locally
+      if (!clientId) {
+        const reachable = await get().checkServerConnection();
+        if (!reachable) {
+          toast.error(t("auth.loginFailed"), { description: t("auth.serverUnreachable") });
+          return false;
+        }
+        clientId = get().googleClientId.trim();
+      }
+      if (!clientId) {
+        toast.error(t("auth.googleClientId"), {
+          description: t("auth.clientIdMissing"),
+        });
+        set({ authDialogOpen: true });
+        return false;
+      }
+
+      const oauthResult = await startGoogleOAuthPkce(clientId);
+      const { token, user } = await cloudApi.loginWithCode(get().serverUrl, {
+        ...oauthResult,
+        clientId,
+      });
+
+      const serverUrl = get().serverUrl;
+      try {
+        localStorage.setItem("taskflow.lastUserName", user.name);
+      } catch {
+        // ignore
+      }
+      set({ token, user, signingIn: false, authDialogOpen: false });
+      await saveStoredSession({ token, user, serverUrl });
+      await saveCloudPrefs({ serverUrl, googleClientId: clientId });
+      toast.success(`${t("auth.loginSuccess")} — ${user.name}`);
+      await get().refreshGroups();
+      return true;
+    } catch (err) {
+      set({ signingIn: false });
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!msg.includes("dibatalkan oleh pengguna")) {
+        toast.error(t("auth.loginFailed"), { description: msg });
+      }
+      return false;
+    }
+  },
+
+  cancelSignIn: async () => {
+    await cancelGoogleOAuthPkce();
+    set({ signingIn: false });
+  },
+
+  signOut: async () => {
+    const { token, serverUrl, activeGroupId } = get();
+    if (activeGroupId !== PERSONAL_GROUP_ID) {
+      await get().selectPersonalBoard();
+    }
+    cleanupSocket();
+    setCloudBoardMode(null);
+    if (token) await cloudApi.logout(serverUrl, token);
+    await clearStoredSession();
+    try {
+      localStorage.removeItem("taskflow.lastUserName");
+    } catch {
+      // ignore
+    }
+    set({
+      token: null,
+      user: null,
+      groups: [],
+      messages: [],
+      logs: [],
+      connectionStatus: "offline",
+    });
+    toast.success(t("auth.signedOut"));
+  },
+
+  refreshGroups: async () => {
+    const { token, serverUrl } = get();
+    if (!token) {
+      set({ groups: [] });
+      return;
+    }
+    set({ groupsLoading: true });
+    try {
+      const { groups } = await cloudApi.listGroups(serverUrl, token);
+      set({ groups, groupsLoading: false });
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: "subscribe", groupIds: groups.map((g) => g.id) }));
+      }
+    } catch (err) {
+      set({ groupsLoading: false });
+      if (err instanceof CloudApiError && err.status === 401) {
+        set({ token: null, user: null });
+        await clearStoredSession();
+      }
+    }
+  },
+
+  createGroup: async (name) => {
+    const { token, serverUrl, user } = get();
+    if (!token) {
+      set({ createGroupOpen: false, authDialogOpen: true });
+      return null;
+    }
+    const cleanName = name.trim();
+    if (!cleanName) return null;
+
+    try {
+      // Keep canonical column titles; `displayColumnTitle` localizes per viewer language
+      void user;
+      const { group } = await cloudApi.createGroup(serverUrl, token, cleanName, DEFAULT_COLUMNS);
+      group.role = "owner";
+      const { groups } = await cloudApi.listGroups(serverUrl, token);
+      set({ groups, createGroupOpen: false });
+      toast.success(t("group.groupCreated", { name: group.name }));
+      await get().selectCloudGroup(group.id);
+      return group;
+    } catch (err) {
+      toast.error(t("auth.createFailed"), {
+        description: err instanceof Error ? err.message : String(err),
+      });
+      return null;
+    }
+  },
+
+  joinGroup: async (code) => {
+    const { token, serverUrl } = get();
+    if (!token) {
+      set({ joinGroupOpen: false, authDialogOpen: true });
+      return null;
+    }
+    try {
+      const { group, joined } = await cloudApi.joinGroup(serverUrl, token, code);
+      const { groups } = await cloudApi.listGroups(serverUrl, token);
+      set({ groups, joinGroupOpen: false });
+      toast.success(
+        joined
+          ? t("group.groupJoined", { name: group.name })
+          : t("group.alreadyInGroup", { name: group.name }),
+      );
+      await get().selectCloudGroup(group.id);
+      return group;
+    } catch (err) {
+      toast.error(t("auth.joinFailed"), {
+        description: err instanceof Error ? err.message : String(err),
+      });
+      return null;
+    }
+  },
+
+  renameGroup: async (groupId, name) => {
+    const { token, serverUrl } = get();
+    if (!token) return false;
+    try {
+      const { group } = await cloudApi.renameGroup(serverUrl, token, groupId, name);
+      updateGroupInList(set, get, group);
+      toast.success(t("group.groupRenamed"));
+      return true;
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Gagal mengganti nama grup");
+      return false;
+    }
+  },
+
+  regenerateInviteCode: async (groupId) => {
+    const { token, serverUrl } = get();
+    if (!token) return;
+    try {
+      const { group } = await cloudApi.regenerateCode(serverUrl, token, groupId);
+      updateGroupInList(set, get, group);
+      toast.success(t("group.codeReset"));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Gagal mengganti kode undangan");
+    }
+  },
+
+  removeMember: async (groupId, userId) => {
+    const { token, serverUrl } = get();
+    if (!token) return;
+    try {
+      await cloudApi.removeMember(serverUrl, token, groupId, userId);
+      const { group } = await cloudApi.getGroup(serverUrl, token, groupId);
+      updateGroupInList(set, get, group);
+      toast.success(t("group.memberRemoved"));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Gagal mengeluarkan anggota");
+    }
+  },
+
+  leaveGroup: async (groupId) => {
+    const { token, serverUrl } = get();
+    if (!token) return;
+    try {
+      await cloudApi.leaveGroup(serverUrl, token, groupId);
+      set({ groups: get().groups.filter((g) => g.id !== groupId), groupManageOpen: false });
+      if (get().activeGroupId === groupId) {
+        await get().selectPersonalBoard();
+      }
+      toast.success(t("group.leftGroup"));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Gagal keluar grup");
+    }
+  },
+
+  deleteGroup: async (groupId) => {
+    const { token, serverUrl } = get();
+    if (!token) return;
+    try {
+      await cloudApi.deleteGroup(serverUrl, token, groupId);
+      set({ groups: get().groups.filter((g) => g.id !== groupId), groupManageOpen: false });
+      if (get().activeGroupId === groupId) {
+        await get().selectPersonalBoard();
+      }
+      toast.success(t("group.deletedGroup"));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Gagal menghapus grup");
+    }
+  },
+
+  selectPersonalBoard: async () => {
+    cleanupSocket();
+    setCloudBoardMode(null);
+    set({
+      activeGroupId: PERSONAL_GROUP_ID,
+      connectionStatus: "offline",
+      messages: [],
+      logs: [],
+      unreadChatCount: 0,
+    });
+    await useTaskStore.getState().hydrate();
+    await useTaskStore.getState().loadLocalLogs();
+  },
+
+  selectCloudGroup: async (groupId) => {
+    const { token, serverUrl } = get();
+    if (!token || groupId === PERSONAL_GROUP_ID) return;
+
+    cleanupSocket();
+    setCloudBoardMode(null);
+    set({
+      activeGroupId: groupId,
+      messages: [],
+      logs: [],
+      unreadChatCount: 0,
+      connectionStatus: "connecting",
+    });
+    useTaskStore.setState({ loading: true });
+
+    try {
+      const board = await cloudApi.getBoard(serverUrl, token, groupId);
+      applyBoardFromServer(board.columns, board.tasks);
+      set({ revision: board.revision });
+
+      const clientId = getOrCreateClientInstanceId();
+      setCloudBoardMode({
+        groupId,
+        clientId,
+        sendOp: (op, payload) => sendBoardOpViaTransport(get, op, payload),
+        fetchFullBoard: () => cloudApi.getBoard(serverUrl, token, groupId),
+      });
+
+      await loadGroupSideData(set, get, groupId);
+      connectWebSocket(set, get);
+    } catch (err) {
+      set({ connectionStatus: "offline" });
+      useTaskStore.setState({ loading: false });
+      toast.error(t("auth.boardLoadFailed"), {
+        description: err instanceof Error ? err.message : String(err),
+      });
+      await get().selectPersonalBoard();
+    }
+  },
+
+  importPersonalTasksToActiveGroup: async () => {
+    const { activeGroupId } = get();
+    if (activeGroupId === PERSONAL_GROUP_ID) return 0;
+
+    const localTasks = await useTaskStore.getState().readLocalTasksDirect();
+    const localCols = await useTaskStore.getState().readLocalColumnsDirect();
+    if (localTasks.length === 0) return 0;
+
+    // Send as merge batch via WS ops (each task via merge payload)
+    const ok = await sendBoardOpViaTransport(get, "board.merge", {
+      tasks: localTasks,
+      columns: localCols,
+    });
+    if (!ok) return 0;
+
+    // Apply locally too (idempotent)
+    applyRemoteBoardOp("board.merge", { tasks: localTasks, columns: localCols });
+    const refreshed = await cloudApi
+      .getBoard(get().serverUrl, get().token!, activeGroupId)
+      .catch(() => null);
+    if (refreshed) {
+      applyBoardFromServer(refreshed.columns, refreshed.tasks);
+      set({ revision: refreshed.revision });
+    }
+    toast.success(t("group.importedTasks", { n: localTasks.length }));
+    return localTasks.length;
+  },
+
+  sendChatMessage: (text) => {
+    const clean = text.trim().slice(0, 2000);
+    const { activeGroupId, user } = get();
+    if (!clean || activeGroupId === PERSONAL_GROUP_ID || !user) return;
+    const clientId = createId();
+
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(
+        JSON.stringify({
+          type: "chat-send",
+          groupId: activeGroupId,
+          text: clean,
+          clientId,
+        }),
+      );
+    } else {
+      toast.error("Koneksi grup sedang terputus — pesan belum terkirim");
+    }
+  },
+
+  markChatRead: () => set({ unreadChatCount: 0 }),
+  setRightPanelOpen: (open) => {
+    set({ rightPanelOpen: open });
+    if (open && get().rightPanelTab === "chat") set({ unreadChatCount: 0 });
+  },
+  setRightPanelTab: (tab) => {
+    set({ rightPanelTab: tab });
+    if (tab === "chat") set({ unreadChatCount: 0 });
+  },
+  setAuthDialogOpen: (open) => set({ authDialogOpen: open }),
+  setGroupManageOpen: (open) => set({ groupManageOpen: open }),
+  setCreateGroupOpen: (open) => set({ createGroupOpen: open }),
+  setJoinGroupOpen: (open) => set({ joinGroupOpen: open }),
+}));

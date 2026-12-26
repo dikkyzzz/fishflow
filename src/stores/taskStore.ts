@@ -1,0 +1,523 @@
+import { create } from "zustand";
+import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
+import { toast } from "sonner";
+import type {
+  ActivityEntry,
+  Column,
+  ColumnId,
+  CreateTaskInput,
+  Task,
+  UpdateTaskInput,
+} from "@/types";
+import { DEFAULT_COLUMNS } from "@/types";
+import { ensureSeedData } from "@/db/client";
+import { loadColumns, updateColumnPosition, updateColumnTitle } from "@/db/columns";
+import { deleteTaskRow, insertTask, loadTasks, updateTaskRow } from "@/db/tasks";
+import {
+  clearLocalActivities,
+  insertLocalActivity,
+  loadLocalActivities,
+} from "@/db/activity";
+import { computeInsertionPosition, reorderColumns, sortByPosition } from "@/lib/ordering";
+import { createId } from "@/lib/utils";
+import { columnLabelById, t } from "@/i18n";
+import { isCloudBoardActive, sendCloudBoardOp } from "@/cloud/syncBridge";
+
+interface TaskStoreState {
+  tasks: Task[];
+  columns: Column[];
+  localLogs: ActivityEntry[];
+  hydrated: boolean;
+  loading: boolean;
+  error: string | null;
+
+  hydrate: () => Promise<void>;
+  refresh: () => Promise<void>;
+  createTask: (input: CreateTaskInput) => Promise<Task>;
+  updateTask: (id: string, input: UpdateTaskInput) => Promise<void>;
+  toggleTaskDone: (id: string) => Promise<void>;
+  deleteTask: (id: string) => Promise<Task | null>;
+  restoreTask: (task: Task) => Promise<void>;
+
+  moveTaskOptimistic: (
+    taskId: string,
+    targetStatus: ColumnId,
+    targetIndexInOthers: number,
+  ) => Task[];
+
+  persistTaskChanges: (previousTasks: readonly Task[], mainTaskId?: string) => Promise<boolean>;
+  rollbackTasks: (snapshot: Task[]) => void;
+
+  moveColumn: (activeId: ColumnId, overId: ColumnId) => Promise<void>;
+  renameColumn: (id: ColumnId, title: string) => Promise<void>;
+
+  // Local activity log & direct local DB readers
+  loadLocalLogs: () => Promise<void>;
+  clearLocalLogs: () => Promise<void>;
+  readLocalTasksDirect: () => Promise<Task[]>;
+  readLocalColumnsDirect: () => Promise<Column[]>;
+}
+
+function orderTasksInStatus(tasks: readonly Task[], status: ColumnId): Task[] {
+  return sortByPosition(tasks.filter((t) => t.status === status));
+}
+
+function getLocalActorName(): string {
+  // If user is signed into Google, attribute local log to them as well
+  try {
+    const raw = localStorage.getItem("taskflow.lastUserName");
+    if (raw) return raw;
+  } catch {
+    // ignore
+  }
+  return t("group.you");
+}
+
+export const useTaskStore = create<TaskStoreState>((set, get) => {
+  const logLocal = (action: string, summary: string, entityId?: string | null) => {
+    void insertLocalActivity({
+      userName: getLocalActorName(),
+      action,
+      summary,
+      entityId: entityId ?? null,
+    })
+      .then((entry) => {
+        set((s) => ({ localLogs: [entry, ...s.localLogs.filter((x) => x.id !== entry.id)].slice(0, 200) }));
+      })
+      .catch(() => {
+        // Local log must never break the primary mutation flow
+      });
+  };
+
+  return {
+  tasks: [],
+  columns: DEFAULT_COLUMNS,
+  localLogs: [],
+  hydrated: false,
+  loading: false,
+  error: null,
+
+  hydrate: async () => {
+    // If currently viewing a cloud group, do not overwrite in-memory cloud board with local SQLite
+    if (isCloudBoardActive()) return;
+    set({ loading: true, error: null });
+    try {
+      await ensureSeedData();
+      const [tasks, columns] = await Promise.all([loadTasks(), loadColumns()]);
+      set({
+        tasks,
+        columns: columns.length === 3 ? columns : DEFAULT_COLUMNS,
+        hydrated: true,
+        loading: false,
+      });
+      await get().loadLocalLogs();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      set({ loading: false, error: message });
+      toast.error("Database", { description: message });
+    }
+  },
+
+  refresh: async () => {
+    if (isCloudBoardActive()) return;
+    try {
+      const [tasks, columns] = await Promise.all([loadTasks(), loadColumns()]);
+      set({
+        tasks,
+        columns: columns.length === 3 ? columns : DEFAULT_COLUMNS,
+        error: null,
+      });
+    } catch (err) {
+      toast.error("Database", {
+        description: err instanceof Error ? err.message : String(err),
+      });
+    }
+  },
+
+  createTask: async (input) => {
+    const title = input.title.trim();
+    if (!title) throw new Error(t("taskForm.taskTitle"));
+
+    const status = input.status ?? "todo";
+    const siblings = orderTasksInStatus(get().tasks, status);
+    const firstPos = siblings.length > 0 ? siblings[0].position : null;
+
+    let position: string;
+    try {
+      position = generateKeyBetween(null, firstPos);
+    } catch {
+      position = generateNKeysBetween(null, null, 1)[0];
+    }
+
+    const now = new Date().toISOString();
+    const task: Task = {
+      id: createId(),
+      title,
+      description: input.description?.trim() ?? "",
+      status,
+      priority: input.priority ?? "medium",
+      deadline: input.deadline ?? null,
+      position,
+      createdAt: now,
+      updatedAt: now,
+      completedAt: status === "done" ? now : null,
+    };
+
+    set((s) => ({ tasks: [...s.tasks, task] }));
+
+    if (isCloudBoardActive()) {
+      await sendCloudBoardOp("task.create", { task });
+      return task;
+    }
+
+    try {
+      await insertTask(task);
+      logLocal("task.created", t("activity.createdSummary", { title: task.title }), task.id);
+      return task;
+    } catch (err) {
+      set((s) => ({ tasks: s.tasks.filter((t) => t.id !== task.id) }));
+      toast.error(t("dialogs.newTask"), {
+        description: err instanceof Error ? err.message : String(err),
+      });
+      throw err;
+    }
+  },
+
+  updateTask: async (id, input) => {
+    const existing = get().tasks.find((t) => t.id === id);
+    if (!existing) return;
+
+    const now = new Date().toISOString();
+    const nextStatus = input.status ?? existing.status;
+    const updated: Task = { ...existing, updatedAt: now };
+
+    if (input.title !== undefined) {
+      const trimmed = input.title.trim();
+      if (!trimmed) throw new Error(t("taskForm.taskTitle"));
+      updated.title = trimmed;
+    }
+    if (input.description !== undefined) updated.description = input.description.trim();
+    if (input.priority !== undefined) updated.priority = input.priority;
+    if (input.deadline !== undefined) updated.deadline = input.deadline;
+
+    if (input.status !== undefined && input.status !== existing.status) {
+      updated.status = input.status;
+      updated.completedAt = nextStatus === "done" ? now : null;
+      const targetList = orderTasksInStatus(
+        get().tasks.filter((t) => t.id !== id),
+        input.status,
+      );
+      const lastPos = targetList.length > 0 ? targetList[targetList.length - 1].position : null;
+      updated.position = generateKeyBetween(lastPos, null);
+    }
+
+    set((s) => ({
+      tasks: s.tasks.map((t) => (t.id === id ? updated : t)),
+    }));
+
+    if (isCloudBoardActive()) {
+      await sendCloudBoardOp("task.update", {
+        id,
+        patch: {
+          title: updated.title,
+          description: updated.description,
+          status: updated.status,
+          priority: updated.priority,
+          deadline: updated.deadline,
+          position: updated.position,
+          completedAt: updated.completedAt,
+        },
+      });
+      return;
+    }
+
+    try {
+      await updateTaskRow(id, {
+        title: updated.title,
+        description: updated.description,
+        status: updated.status,
+        priority: updated.priority,
+        deadline: updated.deadline,
+        position: updated.position,
+        completedAt: updated.completedAt,
+        updatedAt: updated.updatedAt,
+      });
+
+      if (existing.status !== updated.status) {
+        logLocal(
+          "task.moved",
+          t("activity.movedSummary", {
+            title: updated.title,
+            from: columnLabelById(existing.status),
+            to: columnLabelById(updated.status),
+          }),
+          id,
+        );
+      } else {
+        logLocal("task.updated", t("activity.updatedSummary", { title: updated.title }), id);
+      }
+    } catch (err) {
+      set((s) => ({
+        tasks: s.tasks.map((t) => (t.id === id ? existing : t)),
+      }));
+      toast.error(t("dialogs.changesSaved"), {
+        description: err instanceof Error ? err.message : String(err),
+      });
+    }
+  },
+
+  toggleTaskDone: async (id) => {
+    const task = get().tasks.find((t) => t.id === id);
+    if (!task) return;
+    const nextStatus: ColumnId = task.status === "done" ? "todo" : "done";
+    await get().updateTask(id, { status: nextStatus });
+  },
+
+  deleteTask: async (id) => {
+    const target = get().tasks.find((t) => t.id === id);
+    if (!target) return null;
+
+    set((s) => ({ tasks: s.tasks.filter((t) => t.id !== id) }));
+
+    if (isCloudBoardActive()) {
+      await sendCloudBoardOp("task.delete", { id });
+      return target;
+    }
+
+    try {
+      await deleteTaskRow(id);
+      logLocal("task.deleted", t("activity.deletedSummary", { title: target.title }), id);
+      return target;
+    } catch (err) {
+      set((s) => ({ tasks: [...s.tasks, target] }));
+      toast.error("Database", {
+        description: err instanceof Error ? err.message : String(err),
+      });
+      return null;
+    }
+  },
+
+  restoreTask: async (task) => {
+    set((s) => ({ tasks: [...s.tasks, task] }));
+    if (isCloudBoardActive()) {
+      await sendCloudBoardOp("task.create", { task });
+      return;
+    }
+    try {
+      await insertTask(task);
+      logLocal("task.restored", t("activity.restoredSummary", { title: task.title }), task.id);
+    } catch {
+      await get().refresh();
+    }
+  },
+
+  moveTaskOptimistic: (taskId, targetStatus, targetIndexInOthers) => {
+    const previous = get().tasks;
+    const active = previous.find((t) => t.id === taskId);
+    if (!active) return previous;
+
+    const othersInTarget = orderTasksInStatus(
+      previous.filter((t) => t.id !== taskId),
+      targetStatus,
+    );
+    const orderedOthersIds = othersInTarget.map((t) => t.id);
+
+    const now = new Date().toISOString();
+    const completedAt =
+      targetStatus === "done"
+        ? active.status === "done"
+          ? active.completedAt ?? now
+          : now
+        : null;
+
+    try {
+      const newPos = computeInsertionPosition(
+        new Map(previous.map((t) => [t.id, t])),
+        orderedOthersIds,
+        targetIndexInOthers,
+      );
+      const next = previous.map((t) =>
+        t.id === taskId
+          ? { ...t, status: targetStatus, position: newPos, completedAt }
+          : t,
+      );
+      set({ tasks: next });
+      return next;
+    } catch {
+      const keys = generateNKeysBetween(null, null, orderedOthersIds.length + 1);
+      const orderedIds = [...orderedOthersIds];
+      const insertAt = Math.max(0, Math.min(orderedIds.length, targetIndexInOthers));
+      orderedIds.splice(insertAt, 0, taskId);
+
+      const posForId = new Map<string, string>();
+      orderedIds.forEach((id, idx) => posForId.set(id, keys[idx]));
+
+      const next = previous.map((t) => {
+        if (t.id === taskId) {
+          return {
+            ...t,
+            status: targetStatus,
+            position: posForId.get(taskId) ?? t.position,
+            completedAt,
+          };
+        }
+        if (t.status === targetStatus && posForId.has(t.id)) {
+          return { ...t, position: posForId.get(t.id)! };
+        }
+        return t;
+      });
+      set({ tasks: next });
+      return next;
+    }
+  },
+
+  persistTaskChanges: async (previousTasks, mainTaskId) => {
+    const prevMap = new Map(previousTasks.map((t) => [t.id, t]));
+    const changed = get().tasks.filter((t) => {
+      const p = prevMap.get(t.id);
+      if (!p) return false;
+      return (
+        p.status !== t.status ||
+        p.position !== t.position ||
+        p.completedAt !== t.completedAt
+      );
+    });
+
+    if (changed.length === 0) return true;
+
+    const now = new Date().toISOString();
+
+    if (isCloudBoardActive()) {
+      const mainId = mainTaskId ?? changed[0].id;
+      await sendCloudBoardOp("tasks.batchMove", {
+        updates: changed.map((task) => ({
+          id: task.id,
+          status: task.status,
+          position: task.position,
+          completedAt: task.completedAt,
+        })),
+        main: { id: mainId },
+      });
+      // Apply fresh updatedAt locally for consistency
+      const changedIds = new Set(changed.map((c) => c.id));
+      set((s) => ({
+        tasks: s.tasks.map((t) => (changedIds.has(t.id) ? { ...t, updatedAt: now } : t)),
+      }));
+      return true;
+    }
+
+    try {
+      await Promise.all(
+        changed.map((task) =>
+          updateTaskRow(task.id, {
+            status: task.status,
+            position: task.position,
+            completedAt: task.completedAt,
+            updatedAt: now,
+          }),
+        ),
+      );
+
+      const focusTask =
+        changed.find((c) => c.id === mainTaskId) ?? changed[0];
+      const prevFocus = prevMap.get(focusTask.id);
+      if (prevFocus) {
+        if (prevFocus.status !== focusTask.status) {
+          logLocal(
+            "task.moved",
+            t("activity.movedSummary", {
+              title: focusTask.title,
+              from: columnLabelById(prevFocus.status),
+              to: columnLabelById(focusTask.status),
+            }),
+            focusTask.id,
+          );
+        } else {
+          logLocal(
+            "task.reordered",
+            t("activity.reorderedSummary", { title: focusTask.title }),
+            focusTask.id,
+          );
+        }
+      }
+      return true;
+    } catch (err) {
+      set({ tasks: [...previousTasks] });
+      toast.error("Database", {
+        description: err instanceof Error ? err.message : String(err),
+      });
+      return false;
+    }
+  },
+
+  rollbackTasks: (snapshot) => {
+    set({ tasks: [...snapshot] });
+  },
+
+  moveColumn: async (activeId, overId) => {
+    const previous = get().columns;
+    const reordered = reorderColumns(previous, activeId, overId);
+    if (reordered.every((c, i) => c.id === previous[i]?.id && c.position === previous[i]?.position)) {
+      return;
+    }
+    set({ columns: reordered });
+
+    if (isCloudBoardActive()) {
+      await sendCloudBoardOp("columns.update", { columns: reordered });
+      return;
+    }
+
+    try {
+      await Promise.all(reordered.map((c) => updateColumnPosition(c.id, c.position)));
+      logLocal("column.moved", t("activity.movedColSummary"), activeId);
+    } catch (err) {
+      set({ columns: previous });
+      toast.error("Database", {
+        description: err instanceof Error ? err.message : String(err),
+      });
+    }
+  },
+
+  renameColumn: async (id, title) => {
+    const previous = get().columns;
+    const fallback = columnLabelById(id);
+    const trimmed = title.trim() || fallback;
+    const prevTitle = previous.find((c) => c.id === id)?.title ?? fallback;
+    set({ columns: previous.map((c) => (c.id === id ? { ...c, title: trimmed } : c)) });
+
+    if (isCloudBoardActive()) {
+      await sendCloudBoardOp("columns.update", { columns: get().columns });
+      return;
+    }
+
+    try {
+      await updateColumnTitle(id, trimmed);
+      if (prevTitle !== trimmed) {
+        logLocal(
+          "column.renamed",
+          t("activity.renamedColSummary", { from: prevTitle, to: trimmed }),
+          id,
+        );
+      }
+    } catch (err) {
+      set({ columns: previous });
+      toast.error("Database", {
+        description: err instanceof Error ? err.message : String(err),
+      });
+    }
+  },
+
+  loadLocalLogs: async () => {
+    const logs = await loadLocalActivities(200);
+    set({ localLogs: logs });
+  },
+
+  clearLocalLogs: async () => {
+    await clearLocalActivities();
+    set({ localLogs: [] });
+  },
+
+  readLocalTasksDirect: async () => loadTasks(),
+  readLocalColumnsDirect: async () => loadColumns(),
+  };
+});

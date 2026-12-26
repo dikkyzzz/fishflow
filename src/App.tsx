@@ -1,0 +1,279 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { Toaster } from "@/components/ui/sonner";
+import { TitleBar } from "@/components/TitleBar";
+import { ProgressSummaryBar } from "@/components/ProgressSummaryBar";
+import { Toolbar } from "@/components/Toolbar";
+import { KanbanBoard } from "@/components/KanbanBoard";
+import {
+  DeleteTaskDialog,
+  NewTaskDialog,
+  TaskDetailDialog,
+} from "@/components/TaskDialogs";
+import { SettingsDialog } from "@/components/SettingsDialog";
+import { GoogleLoginDialog } from "@/components/GoogleLoginDialog";
+import { CreateGroupDialog, GroupManageDialog, JoinGroupDialog } from "@/components/GroupDialogs";
+import { CollaborationPanel } from "@/components/CollaborationPanel";
+import { useTaskStore } from "@/stores/taskStore";
+import { useSettingsStore, onExternalAlwaysOnTopChange } from "@/stores/settingsStore";
+import { useGroupStore } from "@/stores/groupStore";
+import { hasActiveFilters, matchesFilter } from "@/lib/filters";
+import { applyTheme } from "@/desktop/theme";
+import { onTrayNewTask } from "@/desktop/window";
+import { checkDeadlineNotifications } from "@/desktop/notifications";
+import { useViewport } from "@/lib/useViewport";
+import { toast } from "sonner";
+import type { Task } from "@/types";
+import { columnLabelById, useI18n } from "@/i18n";
+
+export function App() {
+  const { t: tr } = useI18n();
+  const hydratedTasks = useTaskStore((s) => s.hydrated);
+  const loading = useTaskStore((s) => s.loading);
+  const error = useTaskStore((s) => s.error);
+  const tasks = useTaskStore((s) => s.tasks);
+
+  const hydratedSettings = useSettingsStore((s) => s.hydrated);
+  const filter = useSettingsStore((s) => s.filter);
+  const showProgress = useSettingsStore((s) => s.settings.showProgress);
+  const deadlineNotifications = useSettingsStore((s) => s.settings.deadlineNotifications);
+  const resetFilter = useSettingsStore((s) => s.resetFilter);
+  const openNewTask = useSettingsStore((s) => s.openNewTask);
+  const openSettings = useSettingsStore((s) => s.openSettings);
+
+  const viewport = useViewport();
+  const searchRef = useRef<HTMLInputElement>(null);
+  const [liveMessage, setLiveMessage] = useState("");
+  const [now, setNow] = useState(() => new Date());
+
+  // Initial hydration
+  useEffect(() => {
+    void (async () => {
+      await useSettingsStore.getState().hydrateSettings();
+      await useTaskStore.getState().hydrate();
+      await useGroupStore.getState().hydrateCloud();
+    })();
+  }, []);
+
+  // Ensure initial theme applied immediately to avoid flash
+  useEffect(() => {
+    applyTheme(useSettingsStore.getState().settings.theme);
+  }, []);
+
+  // Sync Always-on-Top toggled from tray menu back into settings
+  useEffect(() => {
+    let cleanup: (() => void) | undefined;
+    void onExternalAlwaysOnTopChange((enabled) => {
+      const store = useSettingsStore.getState();
+      if (store.settings.alwaysOnTop !== enabled) {
+        void store.updateSettings({ alwaysOnTop: enabled });
+      }
+    }).then((fn) => {
+      cleanup = fn;
+    });
+    return () => cleanup?.();
+  }, []);
+
+  // Tray "New Task" event
+  useEffect(() => {
+    let cleanup: (() => void) | undefined;
+    void onTrayNewTask(() => openNewTask(null)).then((fn) => {
+      cleanup = fn;
+    });
+    return () => cleanup?.();
+  }, [openNewTask]);
+
+  // Toast feedback on task status movement
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const detail = (e as CustomEvent<{ task: Task; from: string }>).detail;
+      if (!detail) return;
+      toast.success(columnLabelById(detail.task.status), {
+        description: detail.task.title,
+        duration: 2200,
+      });
+    };
+    window.addEventListener("taskflow:task-moved", handler);
+    return () => window.removeEventListener("taskflow:task-moved", handler);
+  }, []);
+
+  // Periodic deadline check & clock refresh
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setNow(new Date());
+      if (useSettingsStore.getState().settings.deadlineNotifications) {
+        void checkDeadlineNotifications(useTaskStore.getState().tasks);
+      }
+    }, 60_000);
+    return () => clearInterval(interval);
+  }, []);
+
+  useEffect(() => {
+    if (deadlineNotifications && hydratedTasks) {
+      void checkDeadlineNotifications(tasks);
+    }
+  }, [deadlineNotifications, hydratedTasks]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Global keyboard shortcuts
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable);
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        searchRef.current?.focus();
+        searchRef.current?.select();
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.key === ",") {
+        e.preventDefault();
+        openSettings();
+        return;
+      }
+
+      if (!isTyping && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const ui = useSettingsStore.getState().ui;
+        const g = useGroupStore.getState();
+        const anyModalOpen =
+          ui.settingsOpen ||
+          ui.newTaskOpen ||
+          Boolean(ui.editingTaskId) ||
+          Boolean(ui.deletingTaskId) ||
+          g.authDialogOpen ||
+          g.createGroupOpen ||
+          g.joinGroupOpen ||
+          g.groupManageOpen;
+        if (anyModalOpen) return;
+
+        if (e.key.toLowerCase() === "n") {
+          e.preventDefault();
+          openNewTask(null);
+        } else if (e.key === "/") {
+          e.preventDefault();
+          searchRef.current?.focus();
+        } else if (e.key === "Escape") {
+          if (hasActiveFilters(useSettingsStore.getState().filter)) {
+            resetFilter();
+          }
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [openNewTask, openSettings, resetFilter]);
+
+  const filteredTasks = useMemo(() => {
+    return tasks.filter((t) => matchesFilter(t, filter, now));
+  }, [tasks, filter, now]);
+
+  const isFilterActive = hasActiveFilters(filter);
+  const handleAnnounceMove = useCallback((msg: string) => setLiveMessage(msg), []);
+
+  const ready = hydratedTasks && hydratedSettings && !error;
+  const dense = viewport.isVerySmall;
+
+  return (
+    <TooltipProvider delayDuration={350}>
+      <div className="flex h-screen w-screen flex-col overflow-hidden bg-background text-foreground">
+        <TitleBar />
+
+        {/* Body: board + optional right collaboration panel */}
+        <div className="relative flex min-h-0 flex-1 overflow-hidden">
+          <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+            {/* Board toolbar & progress */}
+            <div
+              className={
+                dense
+                  ? "shrink-0 space-y-1 px-2 pt-1.5 pb-1"
+                  : viewport.isSmall
+                    ? "shrink-0 space-y-1.5 px-2.5 pt-2 pb-2"
+                    : "shrink-0 space-y-2 px-3.5 pt-2.5 pb-2.5"
+              }
+            >
+              <Toolbar
+                searchInputRef={searchRef}
+                filteredCount={filteredTasks.length}
+                totalCount={tasks.length}
+                compact={viewport.isSmall}
+                dense={dense}
+                progressSlot={
+                  showProgress && dense ? (
+                    <ProgressSummaryBar tasks={tasks} now={now} compact inline />
+                  ) : undefined
+                }
+              />
+              {showProgress && !dense && (
+                <ProgressSummaryBar tasks={tasks} now={now} compact={viewport.isSmall} />
+              )}
+            </div>
+
+            {/* Board area */}
+            <main className="relative min-h-0 flex-1">
+              {!ready ? (
+                <div className="flex h-full items-center justify-center">
+                  <div className="flex flex-col items-center gap-3 text-center px-6">
+                    {error ? (
+                      <>
+                        <p className="text-sm font-semibold text-foreground">{tr("dialogs.dbFailedTitle")}</p>
+                        <p className="text-xs text-muted-foreground max-w-md break-words">{error}</p>
+                        <button
+                          type="button"
+                          onClick={() => void useTaskStore.getState().hydrate()}
+                          className="mt-1 rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground"
+                        >
+                          {tr("common.retry")}
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <div className="h-6 w-6 animate-spin rounded-full border-2 border-border border-t-foreground" />
+                        <p className="text-xs text-muted-foreground">
+                          {loading ? tr("dialogs.loadingSqlite") : tr("dialogs.starting")}
+                        </p>
+                      </>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <KanbanBoard
+                  filteredTasks={filteredTasks}
+                  isFilterActive={isFilterActive}
+                  onResetFilters={resetFilter}
+                  now={now}
+                  onAnnounceMove={handleAnnounceMove}
+                />
+              )}
+            </main>
+          </div>
+
+          <CollaborationPanel />
+        </div>
+
+        {/* Screen-reader live region for immediate movement feedback */}
+        <div className="sr-only" aria-live="polite" aria-atomic="true">
+          {liveMessage}
+        </div>
+
+        {/* Modals */}
+        <NewTaskDialog />
+        <TaskDetailDialog />
+        <DeleteTaskDialog />
+        <SettingsDialog />
+        <GoogleLoginDialog />
+        <CreateGroupDialog />
+        <JoinGroupDialog />
+        <GroupManageDialog />
+        <Toaster />
+      </div>
+    </TooltipProvider>
+  );
+}
+
+export default App;

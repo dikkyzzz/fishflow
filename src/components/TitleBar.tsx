@@ -1,0 +1,321 @@
+import { useEffect, useState } from "react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import {
+  Copy,
+  LogIn,
+  MessageSquare,
+  Minus,
+  Moon,
+  Pin,
+  Plus,
+  Settings2,
+  Square,
+  Sun,
+  Users,
+  X,
+} from "lucide-react";
+import { PERSONAL_GROUP_ID } from "@/types";
+import { isTauriRuntime } from "@/db/client";
+import { useSettingsStore } from "@/stores/settingsStore";
+import { useGroupStore } from "@/stores/groupStore";
+import { minimizeWindow, requestCloseWindow, toggleMaximizeWindow } from "@/desktop/window";
+import { useViewport } from "@/lib/useViewport";
+import { useI18n } from "@/i18n";
+import { cn } from "@/lib/utils";
+import { Avatar } from "@/components/Avatar";
+import { GroupSwitcher } from "@/components/GroupSwitcher";
+import { FishFlowLogo } from "@/components/FishFlowLogo";
+import { Button } from "@/components/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+
+export function TitleBar() {
+  const { t } = useI18n();
+  const isDarkEffective = useIsDarkEffective();
+  const theme = useSettingsStore((s) => s.settings.theme);
+  const alwaysOnTop = useSettingsStore((s) => s.settings.alwaysOnTop);
+  const setTheme = useSettingsStore((s) => s.setTheme);
+  const toggleAlwaysOnTop = useSettingsStore((s) => s.toggleAlwaysOnTop);
+  const openNewTask = useSettingsStore((s) => s.openNewTask);
+  const openSettings = useSettingsStore((s) => s.openSettings);
+
+  const user = useGroupStore((s) => s.user);
+  const unreadChatCount = useGroupStore((s) => s.unreadChatCount);
+  const rightPanelOpen = useGroupStore((s) => s.rightPanelOpen);
+  const setRightPanelOpen = useGroupStore((s) => s.setRightPanelOpen);
+  const setAuthDialogOpen = useGroupStore((s) => s.setAuthDialogOpen);
+  const setGroupManageOpen = useGroupStore((s) => s.setGroupManageOpen);
+  const activeCloudGroup = useGroupStore((s) =>
+    s.activeGroupId === PERSONAL_GROUP_ID ? null : s.groups.find((g) => g.id === s.activeGroupId) ?? null,
+  );
+
+  const viewport = useViewport();
+  const veryNarrow = viewport.width < 700;
+  const ultraCompact = viewport.width < 600;
+
+  const [isMaximized, setIsMaximized] = useState(false);
+  const tauri = isTauriRuntime();
+
+  useEffect(() => {
+    if (!tauri) return;
+    const win = getCurrentWindow();
+    let disposed = false;
+    let unlisten: (() => void) | null = null;
+
+    win
+      .isMaximized()
+      .then((m) => !disposed && setIsMaximized(m))
+      .catch(() => {});
+
+    win
+      .onResized(async () => {
+        try {
+          const m = await win.isMaximized();
+          if (!disposed) setIsMaximized(m);
+        } catch {
+          // ignore
+        }
+      })
+      .then((fn) => {
+        if (disposed) fn();
+        else unlisten = fn;
+      })
+      .catch(() => {});
+
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [tauri]);
+
+  return (
+    <header
+      data-tauri-drag-region="deep"
+      className={cn(
+        "relative z-30 flex shrink-0 items-center justify-between border-b border-border bg-background select-none",
+        ultraCompact ? "h-10 pl-2" : veryNarrow ? "h-11 pl-2.5" : "h-12 pl-3",
+      )}
+    >
+      {/* Left: brand + group switcher */}
+      <div data-tauri-drag-region="deep" className="flex items-center gap-2 min-w-0 flex-1 mr-1.5">
+        <div className="flex items-center gap-1.5 shrink-0" data-tauri-drag-region="false">
+          <FishFlowLogo size={ultraCompact ? 22 : 26} className="rounded-md shadow-xs shrink-0" />
+          {!veryNarrow && (
+            <h1 className="text-sm font-semibold tracking-tight text-foreground">FishFlow</h1>
+          )}
+        </div>
+
+        <GroupSwitcher compact={veryNarrow} tiny={ultraCompact} />
+
+        {activeCloudGroup && !veryNarrow && (
+          <button
+            type="button"
+            data-tauri-drag-region="false"
+            onClick={() => setGroupManageOpen(true)}
+            title={t("group.openMembers")}
+            aria-label={t("group.openMembers")}
+            className="hidden sm:inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer shrink-0"
+          >
+            <Users className="h-3 w-3" />
+            <span className="tabular-nums">{activeCloudGroup.memberCount}</span>
+          </button>
+        )}
+      </div>
+
+      {/* Right controls */}
+      <div className="flex h-full items-center shrink-0" data-tauri-drag-region="false">
+        <div className={cn("flex items-center gap-0.5", veryNarrow ? "pr-1" : "gap-1 px-1.5")}>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                size="sm"
+                onClick={() => openNewTask(null)}
+                aria-label={t("titleBar.newTask")}
+                className={cn(
+                  "rounded-lg shadow-xs",
+                  veryNarrow ? "h-7 w-7 p-0" : "h-8 gap-1.5 px-2.5 text-xs",
+                )}
+              >
+                <Plus className="h-3.5 w-3.5" />
+                {!veryNarrow && <span>{t("titleBar.newTask")}</span>}
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">{t("titleBar.newTaskTooltip")}</TooltipContent>
+          </Tooltip>
+
+          {/* Account / Google sign-in */}
+          <Tooltip>
+            <TooltipTrigger asChild>
+              {user ? (
+                <button
+                  type="button"
+                  onClick={() => setAuthDialogOpen(true)}
+                  aria-label={user.name}
+                  data-testid="account-avatar-button"
+                  className="flex h-7 w-7 items-center justify-center rounded-full hover:ring-2 hover:ring-ring/40 transition-all cursor-pointer mx-0.5"
+                >
+                  <Avatar name={user.name} picture={user.picture} size={24} online />
+                </button>
+              ) : (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setAuthDialogOpen(true)}
+                  aria-label="Login Google"
+                  data-testid="login-google-button"
+                  className={cn("rounded-lg", veryNarrow ? "h-7 w-7 p-0" : "h-8 gap-1 px-2 text-xs")}
+                >
+                  <LogIn className="h-3.5 w-3.5" />
+                  {!veryNarrow && <span className="hidden lg:inline">Login</span>}
+                </Button>
+              )}
+            </TooltipTrigger>
+            <TooltipContent side="bottom">
+              {user ? `${t("auth.signedInAs")} ${user.name}` : t("auth.signInGoogle")}
+            </TooltipContent>
+          </Tooltip>
+
+          {/* Group Chat & Activity Log toggle */}
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant={rightPanelOpen ? "secondary" : "ghost"}
+                size="icon-sm"
+                onClick={() => setRightPanelOpen(!rightPanelOpen)}
+                aria-label="Chat & Log"
+                data-testid="toggle-collab-panel"
+                aria-pressed={rightPanelOpen}
+                className={cn(
+                  "relative rounded-lg",
+                  rightPanelOpen && "bg-accent text-foreground ring-1 ring-border",
+                )}
+              >
+                <MessageSquare className="h-3.5 w-3.5" />
+                {unreadChatCount > 0 && (
+                  <span
+                    data-testid="unread-chat-badge"
+                    className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-blue-600 px-1 text-[9px] font-bold text-white"
+                  >
+                    {unreadChatCount > 99 ? "99+" : unreadChatCount}
+                  </span>
+                )}
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">{t("chat.openPanel")}</TooltipContent>
+          </Tooltip>
+
+          <div className={cn("h-5 w-px bg-border", veryNarrow ? "mx-0.5" : "mx-1")} />
+
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant={alwaysOnTop ? "secondary" : "ghost"}
+                size="icon-sm"
+                onClick={() => void toggleAlwaysOnTop()}
+                aria-pressed={alwaysOnTop}
+                aria-label="Always on Top"
+                className={cn(
+                  "rounded-lg",
+                  veryNarrow ? "h-7 w-7" : "h-8 w-8",
+                  alwaysOnTop && "bg-accent text-foreground ring-1 ring-border",
+                )}
+              >
+                <Pin className={cn("h-3.5 w-3.5", alwaysOnTop && "fill-current rotate-45")} />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">
+              {alwaysOnTop ? t("titleBar.alwaysOnTopOn") : t("titleBar.alwaysOnTopOff")}
+            </TooltipContent>
+          </Tooltip>
+
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                onClick={() => void setTheme(isDarkEffective ? "light" : "dark")}
+                aria-label="Toggle theme"
+                className={cn("rounded-lg", veryNarrow ? "h-7 w-7" : "h-8 w-8")}
+              >
+                {isDarkEffective ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5" />}
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">
+              {theme === "system" ? t("titleBar.themeSystem") : isDarkEffective ? t("titleBar.switchToLight") : t("titleBar.switchToDark")}
+            </TooltipContent>
+          </Tooltip>
+
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                onClick={openSettings}
+                aria-label="Settings"
+                className={cn("rounded-lg", veryNarrow ? "h-7 w-7" : "h-8 w-8")}
+              >
+                <Settings2 className="h-3.5 w-3.5" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">{t("titleBar.settings")}</TooltipContent>
+          </Tooltip>
+        </div>
+
+        {/* Native-style window controls */}
+        {tauri && (
+          <div className="flex h-full items-center ml-0.5">
+            <button
+              type="button"
+              onClick={() => void minimizeWindow()}
+              aria-label="Minimize window"
+              className={cn(
+                "flex h-full items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground transition-colors cursor-default",
+                ultraCompact ? "w-8" : veryNarrow ? "w-9" : "w-11",
+              )}
+            >
+              <Minus className="h-4 w-4 stroke-[1.5]" />
+            </button>
+            <button
+              type="button"
+              onClick={() => void toggleMaximizeWindow()}
+              aria-label={isMaximized ? "Restore window" : "Maximize window"}
+              className={cn(
+                "flex h-full items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground transition-colors cursor-default",
+                ultraCompact ? "w-8" : veryNarrow ? "w-9" : "w-11",
+              )}
+            >
+              {isMaximized ? (
+                <Copy className="h-3.5 w-3.5 stroke-[1.5]" />
+              ) : (
+                <Square className="h-3.5 w-3.5 stroke-[1.5]" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => void requestCloseWindow()}
+              aria-label="Close to tray"
+              title={t("titleBar.closeTitle")}
+              className={cn(
+                "flex h-full items-center justify-center text-muted-foreground hover:bg-red-600 hover:text-white transition-colors cursor-default",
+                ultraCompact ? "w-8" : veryNarrow ? "w-9" : "w-11",
+              )}
+            >
+              <X className="h-4 w-4 stroke-[1.5]" />
+            </button>
+          </div>
+        )}
+      </div>
+    </header>
+  );
+}
+
+function useIsDarkEffective(): boolean {
+  const [dark, setDark] = useState(() => document.documentElement.classList.contains("dark"));
+  useEffect(() => {
+    const obs = new MutationObserver(() => {
+      setDark(document.documentElement.classList.contains("dark"));
+    });
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+    return () => obs.disconnect();
+  }, []);
+  return dark;
+}

@@ -1,0 +1,27 @@
+services:
+  fishflow-cloud:
+    build: .
+    container_name: fishflow-cloud
+    restart: unless-stopped
+    ports:
+      # Bound to localhost only on the VPS: exposed publicly via Cloudflare Tunnel (or HTTPS reverse proxy).
+      - "127.0.0.1:8787:8787"
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      PORT: "8787"
+      HOST: "0.0.0.0"
+      TASKFLOW_SERVER_DB: /data/fishflow-server.db
+      TRUST_PROXY: "1"
+    volumes:
+      - fishflow-data:/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  fishflow-data:
