@@ -1,0 +1,723 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FishFlow — Papan Kanban Desktop untuk Windows</title>
+  <meta name="description" content="FishFlow adalah aplikasi Kanban desktop untuk Windows. Atur tugas sendiri secara offline tanpa login, atau kolaborasi lewat Grup Cloud dengan 4 peran, PIC, komentar progres, dan chat real-time.">
+  <meta name="theme-color" content="#f4f2ec">
+  <link rel="canonical" href="https://realfish.biz.id/">
+  <link rel="icon" href="/assets/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
+  <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+  <link rel="preload" href="/assets/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/styles.css?v=2">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="id_ID">
+  <meta property="og:title" content="FishFlow — Papan Kanban Desktop untuk Windows">
+  <meta property="og:description" content="Papan pribadi offline tanpa login, atau papan tim lewat Grup Cloud. Gratis untuk Windows 10 &amp; 11.">
+  <meta property="og:url" content="https://realfish.biz.id/">
+  <meta property="og:image" content="https://realfish.biz.id/assets/icon-512.png">
+  <meta name="twitter:card" content="summary">
+  <script src="/theme-init.js"></script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "FishFlow",
+    "operatingSystem": "Windows 10, Windows 11",
+    "applicationCategory": "BusinessApplication",
+    "applicationSubCategory": "Kanban and Task Management",
+    "description": "Aplikasi Kanban desktop untuk Windows dengan Papan Pribadi offline dan Grup Cloud berbasis 4 peran anggota.",
+    "softwareVersion": "1.1.0",
+    "url": "https://realfish.biz.id/",
+    "downloadUrl": "https://github.com/dikkyzzz/fishflow/releases/latest",
+    "image": "https://realfish.biz.id/assets/icon-512.png",
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "IDR"
+    }
+  }
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Lewati ke konten utama</a>
+
+  <div class="release-bar">
+    <div class="wrap">
+      <div>
+        <span class="tag-v">v1.1.0</span>
+        4 peran tim, PIC &amp; filter “Tugas Saya”, komentar progres, dan panduan interaktif.
+        <a href="https://github.com/dikkyzzz/fishflow/releases/tag/v1.1.0" rel="noopener">Catatan rilis</a>
+      </div>
+      <div class="bar-meta">Windows 10 / 11 · x64 · Gratis</div>
+    </div>
+  </div>
+
+  <header class="site-header">
+    <div class="wrap nav-row">
+      <a class="brand" href="/" aria-label="FishFlow — Beranda">
+        <img src="/assets/logo.svg" width="34" height="34" alt="">
+        <span class="brand-text">
+          <span class="brand-name">FishFlow</span>
+          <span class="brand-sub">Kanban untuk Windows</span>
+        </span>
+      </a>
+
+      <nav class="nav-links" id="navLinks" aria-label="Navigasi utama">
+        <a class="nav-link" href="#mode">Dua Mode Papan</a>
+        <a class="nav-link" href="#izin">Aturan Izin</a>
+        <a class="nav-link" href="#fitur">Fitur</a>
+        <a class="nav-link" href="/tos">Syarat</a>
+        <a class="nav-link" href="/policy">Privasi</a>
+      </nav>
+
+      <div class="nav-actions">
+        <button type="button" class="theme-toggle" id="themeToggle" aria-label="Gunakan tema gelap" title="Tema gelap">
+          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"></path>
+          </svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
+          </svg>
+        </button>
+
+        <a class="btn btn-primary btn-sm" href="#download">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="7 10 12 15 17 10"></polyline>
+            <line x1="12" y1="15" x2="12" y2="3"></line>
+          </svg>
+          <span class="hide-xs">Unduh</span>
+        </a>
+
+        <button type="button" class="menu-toggle" id="menuToggle" aria-label="Buka menu navigasi" aria-expanded="false" aria-controls="navLinks">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <line x1="4" y1="7" x2="20" y2="7"></line>
+            <line x1="4" y1="12" x2="20" y2="12"></line>
+            <line x1="4" y1="17" x2="20" y2="17"></line>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- HERO -->
+    <section class="hero">
+      <div class="wrap hero-grid">
+        <div class="hero-copy">
+          <div class="kicker">Aplikasi desktop · Windows 10 &amp; 11</div>
+          <h1>Pekerjaan berat jadi <span class="accent">mengalir.</span></h1>
+          <p class="hero-lede">
+            FishFlow adalah papan Kanban native untuk Windows. Susun tugas pribadi secara offline tanpa akun, atau buka satu papan bersama tim dengan aturan izin yang jelas.
+          </p>
+          <div class="hero-cta">
+            <a class="btn btn-primary" href="https://github.com/dikkyzzz/fishflow/releases/latest" rel="noopener">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="7 10 12 15 17 10"></polyline>
+                <line x1="12" y1="15" x2="12" y2="3"></line>
+              </svg>
+              Unduh FishFlow v1.1.0
+            </a>
+            <a class="btn btn-outline" href="#izin">Lihat Aturan Izin</a>
+          </div>
+
+          <ul class="hero-facts">
+            <li>
+              <span class="f-val">Tanpa login</span>
+              <span class="f-lbl">Untuk Papan Pribadi offline</span>
+            </li>
+            <li>
+              <span class="f-val">Login Google</span>
+              <span class="f-lbl">Hanya saat pakai Grup Cloud</span>
+            </li>
+            <li>
+              <span class="f-val">4 peran terpisah</span>
+              <span class="f-lbl">Ditegakkan di server, bukan di UI saja</span>
+            </li>
+            <li>
+              <span class="f-val">100% gratis</span>
+              <span class="f-lbl">Tanpa langganan &amp; tanpa iklan</span>
+            </li>
+          </ul>
+        </div>
+
+        <div class="hero-stage">
+          <div class="specimen">
+            <div class="specimen-titlebar">
+              <div class="win-dots" aria-hidden="true"><span></span><span></span><span></span></div>
+              <div class="specimen-title">
+                <img src="/assets/logo.svg" alt="">
+                <span>FishFlow</span>
+                <span class="spec-demo-note">— Contoh tampilan</span>
+              </div>
+              <div class="win-caption">560×420 – layar penuh</div>
+            </div>
+            <div class="specimen-toolbar">
+              <div class="mode-tabs" role="tablist" aria-label="Pilih contoh mode papan">
+                <button type="button" class="mode-tab" role="tab" data-mode="cloud" aria-selected="true">Grup Cloud</button>
+                <button type="button" class="mode-tab" role="tab" data-mode="personal" aria-selected="false">Papan Pribadi</button>
+              </div>
+              <div class="spec-tools-right">
+                <span class="live-chip" id="specStatusChip">Live · Tersinkron</span>
+                <button type="button" class="spec-filter-btn" id="specMyTasks" aria-pressed="false" title="Saring tugas yang menjadi PIC Anda">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"></path>
+                  </svg>
+                  Tugas Saya
+                </button>
+              </div>
+            </div>
+            <div class="specimen-board-scroll">
+              <div class="spec-board" id="specBoard" aria-live="polite">
+                <!-- Diisi oleh script.js; disalin ke noscript di bawah -->
+                <div class="spec-col">
+                  <div class="spec-col-head"><span>Belum Dikerjakan</span><span class="spec-col-count">3</span></div>
+                  <div class="spec-card prio-high"><div class="spec-card-title">Tulis skenario uji onboarding pengguna baru</div><div class="spec-card-meta"><span class="spec-due urgent">Besok</span></div><div class="spec-card-foot"><span class="spec-pic"><span class="avatar-dot a2">RK</span>Raka</span><span class="spec-comments">3</span></div></div>
+                  <div class="spec-card prio-low"><div class="spec-card-title">Siapkan mockup layar kosong aplikasi</div><div class="spec-card-meta"><span class="spec-due">6 Jan</span></div><div class="spec-card-foot"><span class="spec-pic"><span class="avatar-dot none">+</span>Belum ada PIC</span></div></div>
+                </div>
+                <div class="spec-col">
+                  <div class="spec-col-head"><span>Sedang Dikerjakan</span><span class="spec-col-count">2</span></div>
+                  <div class="spec-card prio-high"><div class="spec-card-title">Rapikan alur pendaftaran akun pengguna baru</div><div class="spec-card-meta"><span class="spec-due urgent">Hari ini</span></div><div class="spec-card-foot"><span class="spec-pic"><span class="avatar-dot a3">ND</span>Nadia</span><span class="spec-comments">6</span></div></div>
+                </div>
+                <div class="spec-col">
+                  <div class="spec-col-head"><span>Selesai</span><span class="spec-col-count">1</span></div>
+                  <div class="spec-card prio-high"><div class="spec-card-title">Rilis FishFlow v1.1.0 untuk Windows</div><div class="spec-card-meta"><span class="spec-due">27 Des</span></div><div class="spec-card-foot"><span class="spec-pic"><span class="avatar-dot">SY</span>Saya</span></div></div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="specimen-caption">
+            <span>Coba alihkan <strong>Grup Cloud ↔ Papan Pribadi</strong> atau klik <strong>Tugas Saya</strong> di ilustrasi di atas.</span>
+            <a href="https://github.com/dikkyzzz/fishflow" rel="noopener">Kode sumber di GitHub →</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 01 TWO MODES -->
+    <section class="section" id="mode">
+      <div class="wrap">
+        <div class="section-head">
+          <div class="section-head-left">
+            <span class="sec-num">01</span>
+            <span class="sec-label">Dua mode papan</span>
+          </div>
+          <div class="section-head-main">
+            <h2>Sendiri tanpa akun. Bersama tim saat dibutuhkan.</h2>
+            <p class="section-sub">
+              Papan Pribadi dan Grup Cloud adalah dua ruang yang berdiri terpisah. Tugas pribadi Anda tidak otomatis terkirim ke server — hanya tugas yang sengaja Anda gabungkan atau buat di grup yang masuk ke papan bersama.
+            </p>
+          </div>
+        </div>
+
+        <div class="modes-grid">
+          <article class="mode-panel">
+            <div class="mode-eyebrow">Mode 01 · Lokal di komputer</div>
+            <h3>Papan Pribadi</h3>
+            <p>
+              Buka aplikasi dan langsung bekerja. Tidak ada halaman pendaftaran, tidak ada akun yang wajib dibuat, dan bisa dipakai tanpa koneksi internet sama sekali.
+            </p>
+            <dl class="spec-list">
+              <div><dt>Penyimpanan</dt><dd>SQLite lokal di <code>%APPDATA%\com.taskflow.app\taskflow.db</code></dd></div>
+              <div><dt>Login</dt><dd>Tidak memerlukan login sama sekali</dd></div>
+              <div><dt>Batasan peran</dt><dd>Tidak ada — Anda bebas mengatur semua tugas &amp; kolom</dd></div>
+              <div><dt>Yang disimpan</dt><dd>Tugas, urutan, kolom, catatan, prioritas, tenggat, komentar lokal, pengaturan aplikasi</dd></div>
+              <div><dt>Saat update aplikasi</dt><dd>Database lama tetap terbaca dan dibawa ke versi baru</dd></div>
+            </dl>
+            <p class="mode-note">
+              Cocok untuk daftar tugas harian, rencana belajar, atau catatan kerja yang memang tidak ingin keluar dari PC Anda.
+            </p>
+          </article>
+
+          <article class="mode-panel">
+            <div class="mode-eyebrow">Mode 02 · Online dengan tim</div>
+            <h3>Grup Cloud</h3>
+            <p>
+              Buat grup, undang anggota dengan kode 6 karakter, dan kerjakan papan yang sama secara bersamaan. Perubahan tersinkron lewat WebSocket ke semua anggota yang sedang online.
+            </p>
+
+            <div class="flow-diagram" aria-label="Alur bergabung Grup Cloud">
+              <div class="flow-row">
+                <div class="flow-code">Kode Anggota (Staf)<small>Dibagikan Pemilik / Ketua Tim — contoh: K7M2QX</small></div>
+                <span class="flow-arrow" aria-hidden="true">───▶</span>
+                <span class="flow-role">Masuk sebagai Staf</span>
+              </div>
+              <div class="flow-row">
+                <div class="flow-code">Kode Pengamat (Hanya Lihat)<small>Kode terpisah — cocok untuk klien atau atasan</small></div>
+                <span class="flow-arrow" aria-hidden="true">───▶</span>
+                <span class="flow-role viewer">Masuk sebagai Pengamat</span>
+              </div>
+            </div>
+
+            <dl class="spec-list">
+              <div><dt>Autentikasi</dt><dd>Masuk dengan Google (OAuth PKCE loopback di aplikasi desktop)</dd></div>
+              <div><dt>Server resmi</dt><dd><code>https://api.realfish.biz.id</code> (bisa diganti server pribadi)</dd></div>
+              <div><dt>Yang tersinkron</dt><dd>Tugas, PIC, status, komentar progres, chat grup, dan log aktivitas</dd></div>
+              <div><dt>Kontrol akses</dt><dd>Diperiksa di server untuk HTTP &amp; WebSocket — permintaan di luar izin ditolak (HTTP 403)</dd></div>
+            </dl>
+            <p class="mode-note">
+              Saat login pertama, FishFlow membuka panduan interaktif 8 langkah. Anda tetap bisa mengklik papan selama panduan berjalan.
+            </p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- 02 PERMISSION MATRIX -->
+    <section class="section perm-section" id="izin">
+      <div class="wrap">
+        <div class="section-head">
+          <div class="section-head-left">
+            <span class="sec-num">02</span>
+            <span class="sec-label">Aturan izin Grup Cloud</span>
+          </div>
+          <div class="section-head-main">
+            <h2>Tabel Aturan Izin</h2>
+            <p class="section-sub">
+              Empat peran di Grup Cloud punya batas kewenangan yang tegas. Tabel di bawah mengikuti persis aturan yang ditegakkan server FishFlow — tombol yang tersembunyi di aplikasi bukan satu-satunya penjaganya.
+            </p>
+          </div>
+        </div>
+
+        <div class="perm-controls" aria-label="Saring kategori aturan izin">
+          <div class="perm-cats">
+            <button type="button" class="perm-chip" data-cat="all" aria-pressed="true">Semua</button>
+            <button type="button" class="perm-chip" data-cat="task" aria-pressed="false">Tugas &amp; PIC</button>
+            <button type="button" class="perm-chip" data-cat="comment" aria-pressed="false">Komentar</button>
+            <button type="button" class="perm-chip" data-cat="board" aria-pressed="false">Kolom &amp; Alur Kerja</button>
+            <button type="button" class="perm-chip" data-cat="group" aria-pressed="false">Grup &amp; Undangan</button>
+          </div>
+          <div class="perm-count" id="permVisibleCount">Menampilkan 20 dari 20 aturan</div>
+        </div>
+
+        <div class="role-legend">
+          <span>Sorot kolom peran:</span>
+          <button type="button" data-col="owner" aria-pressed="false"><b>Pemilik</b> (owner)</button>
+          <button type="button" data-col="lead" aria-pressed="false"><b>Ketua Tim</b> (lead)</button>
+          <button type="button" data-col="staff" aria-pressed="false"><b>Staf</b> (staff)</button>
+          <button type="button" data-col="viewer" aria-pressed="false"><b>Pengamat</b> (viewer)</button>
+        </div>
+
+        <div class="table-scroll-hint">Geser tabel ke samping untuk melihat semua kolom peran →</div>
+        <div class="table-scroll" role="region" aria-label="Tabel Aturan Izin Grup Cloud" tabindex="0">
+          <table class="perm-table" id="permissionTable" data-perm-col="">
+            <thead>
+              <tr>
+                <th scope="col" class="col-cap">Kemampuan / Aksi</th>
+                <th scope="col" class="col-owner">
+                  <span class="role-th-name">Pemilik</span>
+                  <span class="role-th-code">owner</span>
+                  <span class="role-th-desc">1 orang per grup. Pembuat grup awal.</span>
+                </th>
+                <th scope="col" class="col-lead">
+                  <span class="role-th-name">Ketua Tim</span>
+                  <span class="role-th-code">lead</span>
+                  <span class="role-th-desc">Koordinator papan &amp; anggota harian.</span>
+                </th>
+                <th scope="col" class="col-staff">
+                  <span class="role-th-name">Staf</span>
+                  <span class="role-th-code">staff</span>
+                  <span class="role-th-desc">Bergabung lewat Kode Anggota.</span>
+                </th>
+                <th scope="col" class="col-viewer">
+                  <span class="role-th-name">Pengamat</span>
+                  <span class="role-th-code">viewer</span>
+                  <span class="role-th-desc">Bergabung lewat Kode Pengamat.</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="perm-group-row"><td colspan="5">Tugas &amp; Penanggung Jawab (PIC)</td></tr>
+              <tr data-cat="task">
+                <th scope="row" class="col-cap">Melihat papan &amp; detail tugas<small>Termasuk daftar PIC pada kartu</small></th>
+                <td class="col-owner"><span class="perm-state perm-yes">Ya</span></td>
+                <td class="col-lead"><span class="perm-state perm-yes">Ya</span></td>
+                <td class="col-staff"><span class="perm-state perm-yes">Ya</span></td>
+                <td class="col-viewer"><span class="perm-state perm-yes">Ya</span></td>
+              </tr>
+              <tr data-cat="task">
+                <th scope="row" class="col-cap">Membuat tugas baru<small>Atur PIC saat membuat</small></th>
+                <td class="col-owner"><span class="perm-state perm-yes">Ya</span><span class="perm-cell-note">Bisa atur PIC ke anggota mana pun</span></td>
+                <td class="col-lead"><span class="perm-state perm-yes">Ya</span><span class="perm-cell-note">Bisa atur PIC ke anggota mana pun</span></td>
+                <td class="col-staff"><span class="perm-state perm-part">Terbatas</span><span class="perm-cell-note">PIC hanya diri sendiri atau kosong. Jika persetujuan Selesai aktif, tidak bisa dibuat langsung di kolom Selesai.</span></td>
+                <td class="col-viewer"><span class="perm-state perm-no">Tidak</span></td>
+              </tr>
+              <tr data-cat="task">
+                <th scope="row" class="col-cap">Mengubah judul, prioritas, dan tenggat<small>Metadata tugas yang sudah ada</small></th>
+                <td class="col-owner"><span class="perm-state perm-yes">Ya</span></td>
+                <td class="col-lead"><span class="perm-state perm-yes">Ya</span></td>
+                <td class="col-staff"><span class="perm-state perm-no">Tidak</span><span class="perm-cell-note">Usulan perubahan ditulis lewat catatan (jika diizinkan) atau komentar.</span></td>
+                <td class="col-viewer"><span class="perm-state perm-no">Tidak</span></td>
+              </tr>
+              <tr data-cat="task">
+                <th scope="row" class="col-cap">Mengubah catatan (<code>description</code>)</th>
+                <td class="col-owner"><span class="perm-state perm-yes">Ya</span></td>
+                <td class="col-lead"><span class="perm-state perm-yes">Ya</span></td>
+                <td class="col-staff"><span class="perm-state perm-part">Terbatas</span><span class="perm-cell-note">Boleh jika Staf menjadi PIC-nya, PIC belum diisi, atau tugas tersebut dibuat oleh Staf itu sendiri.</span></td>
+                <td class="col-viewer"><span class="perm-state perm-no">Tidak</span></td>
+              </tr>
+              <tr data-cat="task">
+                <th scope="row" class="col-cap">Menggeser kartu &amp; urutan dalam kolom<small>Drag &amp; drop maupun perubahan status</small></th>
+                <td class="col-owner"><span class="perm-state perm-yes">Ya</span><span class="perm-cell-note">Semua tugas ke semua kolom</span></td>
+                <td class="col-lead"><span class="perm-state perm-yes">Ya</span><span class="perm-cell-note">Semua tugas ke semua kolom</span></td>
+                <td class="col-staff"><span class="perm-state perm-part">Terbatas</span><span class="perm-cell-note">Hanya tugas yang PIC-nya diri sendiri atau belum ada PIC. Pindah Selesai tunduk pada aturan persetujuan.</span></td>
+                <td class="col-viewer"><span class="perm-state perm-no">Tidak</span></td>
+              </tr>
+              <tr data-cat="task">
+                <th scope="row" class="col-cap">Menetapkan / memindah PIC tugas<small>Dari daftar anggota grup</small></th>
+                <td class="col-owner"><span class="perm-state perm-yes">Ya</span></td>
+                <td class="col-lead"><span class="perm-state perm-yes">Ya</span></td>
+                <td class="col-staff"><span class="perm-state perm-no">Tidak</span><span class="perm-cell-note">Tidak bisa mengalihkan PIC tugas yang sudah ada ke orang lain.</span></td>
+                <td class="col-viewer"><span class="perm-state perm-no">Tidak</span></td>
+              </tr>
+              <tr data-cat="task">
+                <th scope="row" class="col-cap">Menghapus tugas<small>Konfirmasi dulu di aplikasi</small></th>
+                <td class="col-owner"><span class="perm-state perm-yes">Ya</span></td>
+                <td class="col-lead"><span class="perm-state perm-yes">Ya</span></td>
+                <td class="col-staff"><span class="perm-state perm-no">Tidak</span></td>
+                <td class="col-viewer"><span class="perm-state perm-no">Tidak</span></td>
+              </tr>
+
+              <tr class="perm-group-row"><td colspan="5">Komentar &amp; Diskusi</td></tr>
+              <tr data-cat="comment">
+                <th scope="row" class="col-cap">Menulis komentar progres<small>Maksimal 1.000 karakter per komentar</small></th>
+                <td class="col-owner"><span class="perm-state perm-yes">Ya</span></td>
+                <td class="col-lead"><span class="perm-state perm-yes">Ya</span></td>
+                <td class="col-staff"><span class="perm-state perm-yes">Ya</span></td>
+                <td class="col-viewer"><span class="perm-state perm-yes">Ya</span><span class="perm-cell-note">Satu-satunya cara Pengamat ikut berkontribusi di papan.</span></td>
+              </tr>
+              <tr data-cat="comment">
+                <th scope="row" class="col-cap">Menghapus komentar<small>Aturan moderasi isi diskusi</small></th>
+                <td class="col-owner"><span class="perm-state perm-yes">Semua</span><span class="perm-cell-note">Bisa hapus komentar siapa pun</span></td>
+                <td class="col-lead"><span class="perm-state perm-yes">Semua</span><span class="perm-cell-note">Bisa hapus komentar siapa pun</span></td>
+                <td class="col-staff"><span class="perm-state perm-part">Milik sendiri</span><span class="perm-cell-note">Hanya komentar yang ditulisnya sendiri</span></td>
+                <td class="col-viewer"><span class="perm-state perm-part">Milik sendiri</span><span class="perm-cell-note">Hanya komentar yang ditulisnya sendiri</span></td>
+              </tr>
+              <tr data-cat="comment">
+                <th scope="row" class="col-cap">Menggunakan chat grup &amp; melihat Log Aktivitas<small>Panel kolaborasi tim</small></th>
+                <td class="col-owner"><span class="perm-state perm-yes">Ya</span></td>
+                <td class="col-lead"><span class="perm-state perm-yes">Ya</span></td>
+                <td class="col-staff"><span class="perm-state perm-yes">Ya</span></td>
+                <td class="col-viewer"><span class="perm-state perm-yes">Ya</span></td>
+              </tr>
+
+              <tr class="perm-group-row"><td colspan="5">Kolom, Struktur Papan &amp; Alur Kerja</td></tr>
+              <tr data-cat="board">
+                <th scope="row" class="col-cap">Mengubah susunan &amp; judul kolom<small>Ganti nama atau urutkan kolom</small></th>
+                <td class="col-owner"><span class="perm-state perm-yes">Ya</span></td>
+                <td class="col-lead"><span class="perm-state perm-yes">Ya</span></td>
+                <td class="col-staff"><span class="perm-state perm-no">Tidak</span></td>
+                <td class="col-viewer"><span class="perm-state perm-no">Tidak</span></td>
+              </tr>
+              <tr data-cat="board">
+                <th scope="row" class="col-cap">Gabungkan Tugas Lokal &amp; operasi penuh papan<small><code>board.merge</code> / <code>board.snapshot</code></small></th>
+                <td class="col-owner"><span class="perm-state perm-yes">Ya</span><span class="perm-cell-note">Bawa tugas Papan Pribadi ke grup</span></td>
+                <td class="col-lead"><span class="perm-state perm-yes">Ya</span><span class="perm-cell-note">Bawa tugas Papan Pribadi ke grup</span></td>
+                <td class="col-staff"><span class="perm-state perm-no">Tidak</span></td>
+                <td class="col-viewer"><span class="perm-state perm-no">Tidak</span></td>
+              </tr>
+              <tr data-cat="board">
+                <th scope="row" class="col-cap">Persetujuan pindah ke Selesai<small>Pengaturan <code>requireDoneApproval</code> (default: nonaktif)</small></th>
+                <td class="col-owner"><span class="perm-state perm-yes">Ya</span><span class="perm-cell-note">Bisa aktifkan / nonaktifkan dan bebas memindahkan tugas ke Selesai</span></td>
+                <td class="col-lead"><span class="perm-state perm-yes">Ya</span><span class="perm-cell-note">Bisa aktifkan / nonaktifkan dan bebas memindahkan tugas ke Selesai</span></td>
+                <td class="col-staff"><span class="perm-state perm-part">Ikut aturan</span><span class="perm-cell-note">Jika aktif, Staf tidak bisa memindahkan tugas ke Selesai — tetapi <code>todo ↔ in_progress</code> tetap boleh.</span></td>
+                <td class="col-viewer"><span class="perm-state perm-no">Tidak</span><span class="perm-cell-note">Tidak bisa mengubah pengaturan</span></td>
+              </tr>
+
+              <tr class="perm-group-row"><td colspan="5">Kode Undangan, Anggota &amp; Identitas Grup</td></tr>
+              <tr data-cat="group">
+                <th scope="row" class="col-cap">Melihat &amp; membuat ulang kode undangan<small>Kode Anggota (utama) dan Kode Pengamat</small></th>
+                <td class="col-owner"><span class="perm-state perm-yes">Keduanya</span><span class="perm-cell-note">Bisa buat ulang (“Ganti Kode”) kapan saja</span></td>
+                <td class="col-lead"><span class="perm-state perm-yes">Keduanya</span><span class="perm-cell-note">Bisa buat ulang (“Ganti Kode”) kapan saja</span></td>
+                <td class="col-staff"><span class="perm-state perm-no">Tidak</span><span class="perm-cell-note">Server mengirim kode sebagai <code>null</code></span></td>
+                <td class="col-viewer"><span class="perm-state perm-no">Tidak</span><span class="perm-cell-note">Server mengirim kode sebagai <code>null</code></span></td>
+              </tr>
+              <tr data-cat="group">
+                <th scope="row" class="col-cap">Mengubah peran anggota<small>Menetapkan Ketua Tim, Staf, atau Pengamat</small></th>
+                <td class="col-owner"><span class="perm-state perm-yes">Ya</span><span class="perm-cell-note">Untuk non-pemilik ke peran lead / staff / viewer</span></td>
+                <td class="col-lead"><span class="perm-state perm-no">Tidak</span></td>
+                <td class="col-staff"><span class="perm-state perm-no">Tidak</span></td>
+                <td class="col-viewer"><span class="perm-state perm-no">Tidak</span></td>
+              </tr>
+              <tr data-cat="group">
+                <th scope="row" class="col-cap">Mengeluarkan (kick) anggota</th>
+                <td class="col-owner"><span class="perm-state perm-yes">Semua non-owner</span><span class="perm-cell-note">Bisa mengeluarkan Ketua Tim, Staf, dan Pengamat</span></td>
+                <td class="col-lead"><span class="perm-state perm-part">Staf &amp; Pengamat</span><span class="perm-cell-note">Tidak bisa mengeluarkan Pemilik atau sesama Ketua Tim</span></td>
+                <td class="col-staff"><span class="perm-state perm-no">Tidak</span></td>
+                <td class="col-viewer"><span class="perm-state perm-no">Tidak</span></td>
+              </tr>
+              <tr data-cat="group">
+                <th scope="row" class="col-cap">Transfer kepemilikan grup<small>Tombol “Jadikan Pemilik”</small></th>
+                <td class="col-owner"><span class="perm-state perm-yes">Ya</span><span class="perm-cell-note">Pemilik baru menjadi <code>owner</code>; Pemilik lama otomatis menjadi <code>lead</code></span></td>
+                <td class="col-lead"><span class="perm-state perm-no">Tidak</span></td>
+                <td class="col-staff"><span class="perm-state perm-no">Tidak</span></td>
+                <td class="col-viewer"><span class="perm-state perm-no">Tidak</span></td>
+              </tr>
+              <tr data-cat="group">
+                <th scope="row" class="col-cap">Mengganti nama grup<small>Nama grup yang tampil untuk semua anggota</small></th>
+                <td class="col-owner"><span class="perm-state perm-yes">Ya</span></td>
+                <td class="col-lead"><span class="perm-state perm-no">Tidak</span></td>
+                <td class="col-staff"><span class="perm-state perm-no">Tidak</span></td>
+                <td class="col-viewer"><span class="perm-state perm-no">Tidak</span></td>
+              </tr>
+              <tr data-cat="group">
+                <th scope="row" class="col-cap">Keluar dari grup<small>Menghapus keanggotaan diri sendiri</small></th>
+                <td class="col-owner"><span class="perm-state perm-part">Bersyarat</span><span class="perm-cell-note">Harus transfer kepemilikan ke anggota lain dulu, atau hapus grup</span></td>
+                <td class="col-lead"><span class="perm-state perm-yes">Ya</span><span class="perm-cell-note">PIC-nya dibersihkan dari tugas grup</span></td>
+                <td class="col-staff"><span class="perm-state perm-yes">Ya</span><span class="perm-cell-note">PIC-nya dibersihkan dari tugas grup</span></td>
+                <td class="col-viewer"><span class="perm-state perm-yes">Ya</span><span class="perm-cell-note">Tidak punya tugas yang menjadi PIC-nya</span></td>
+              </tr>
+              <tr data-cat="group">
+                <th scope="row" class="col-cap">Menghapus grup untuk semua<small>Menghapus tugas cloud, chat, dan log grup permanen</small></th>
+                <td class="col-owner"><span class="perm-state perm-yes">Ya</span><span class="perm-cell-note">Hanya Pemilik; Papan Pribadi lokal tidak terpengaruh</span></td>
+                <td class="col-lead"><span class="perm-state perm-no">Tidak</span></td>
+                <td class="col-staff"><span class="perm-state perm-no">Tidak</span></td>
+                <td class="col-viewer"><span class="perm-state perm-no">Tidak</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="personal-strip">
+          <div>
+            <h3>Papan Pribadi</h3>
+            <div class="mono-tag">role = null · akses penuh</div>
+          </div>
+          <p>
+            Tabel di atas hanya berlaku untuk <strong>Grup Cloud</strong>. Di Papan Pribadi, tidak ada peran dan tidak ada batasan izin — Anda bebas membuat, mengedit, menggeser, mengurutkan kolom, dan menghapus tugas tanpa batasan, karena datanya hanya milik Anda di komputer sendiri.
+          </p>
+        </div>
+
+        <div class="perm-footnotes">
+          <div class="footnote-item">
+            <h4>Server tidak percaya klaim klien</h4>
+            <p>Nama penulis komentar, nama pembuat pesan, dan isi log aktivitas selalu diambil dari sesi login yang terverifikasi di server — bukan dari teks yang dikirim aplikasi. Jadi identitas tindakan tidak bisa dipalsukan lewat request buatan sendiri.</p>
+          </div>
+          <div class="footnote-item">
+            <h4>Kode undangan lama langsung hangus saat diganti</h4>
+            <p>Jika Pemilik atau Ketua Tim menekan <strong>Ganti Kode</strong>, kode lama tidak lagi bisa dipakai untuk bergabung. Anggota yang sudah terlanjur menjadi anggota grup tidak ikut terlempar.</p>
+          </div>
+          <div class="footnote-item">
+            <h4>Anggota keluar atau dikeluarkan = PIC dibersihkan</h4>
+            <p>Saat seseorang keluar grup atau dikeluarkan, aksesnya ke papan/chat/log langsung dicabut (HTTP 403) dan namanya dilepas dari kolom PIC tugas-tugas grup supaya tidak ada tugas menggantung pada anggota non-aktif.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 03 FEATURE LEDGER -->
+    <section class="section" id="fitur">
+      <div class="wrap">
+        <div class="section-head">
+          <div class="section-head-left">
+            <span class="sec-num">03</span>
+            <span class="sec-label">Dirancang untuk kerja nyata</span>
+          </div>
+          <div class="section-head-main">
+            <h2>Detail kecil yang mengurangi friksi harian.</h2>
+            <p class="section-sub">Dibangun dengan Tauri 2, React, dan Rust — ringan di jendela desktop, cepat digeser, dan tetap terbaca walau jendela diperkecil.</p>
+          </div>
+        </div>
+
+        <div class="ledger">
+          <div class="ledger-row">
+            <div class="ledger-idx">01</div>
+            <div class="ledger-title">
+              <h3>PIC &amp; Filter “Tugas Saya”</h3>
+              <span>Fokus ke bagianmu sendiri</span>
+            </div>
+            <p class="ledger-body">
+              Setiap kartu bisa memiliki penanggung jawab (PIC) lengkap dengan foto profil anggota. Di Grup Cloud, klik <strong>Tugas Saya</strong> di bilah alat untuk langsung menyembunyikan tugas orang lain, atau saring berdasarkan anggota tertentu dari dropdown. Pencarian (<code>Ctrl+K</code>) juga membaca nama PIC dan isi komentar.
+            </p>
+          </div>
+          <div class="ledger-row">
+            <div class="ledger-idx">02</div>
+            <div class="ledger-title">
+              <h3>Komentar Progres per Tugas</h3>
+              <span>Konteks tetap menempel di kartu</span>
+            </div>
+            <p class="ledger-body">
+              Tidak perlu pindah ke chat eksternal hanya untuk menanyakan progres. Buka detail kartu untuk menulis update di bagian <em>Komentar &amp; Progres</em> (maksimal 1.000 karakter). Semua anggota grup — termasuk Pengamat — bisa ikut menulis dan melihatnya secara real-time.
+            </p>
+          </div>
+          <div class="ledger-row">
+            <div class="ledger-idx">03</div>
+            <div class="ledger-title">
+              <h3>Chat Grup &amp; Log Aktivitas</h3>
+              <span>Jejak perubahan yang jujur</span>
+            </div>
+            <p class="ledger-body">
+              Panel kolaborasi memuat chat cepat untuk diskusi mendadak dan tab <strong>Log Aktivitas</strong> yang merekam siapa menambah, mengubah, atau memindahkan tugas. Ringkasan aktivitas disusun oleh server berdasarkan identitas akun yang terverifikasi.
+            </p>
+          </div>
+          <div class="ledger-row">
+            <div class="ledger-idx">04</div>
+            <div class="ledger-title">
+              <h3>Panduan Interaktif 8 Langkah</h3>
+              <span>Tidak mengunci papan saat belajar</span>
+            </div>
+            <p class="ledger-body">
+              Setelah login pertama, panduan sorot layar menunjukkan letak Papan Pribadi, cara membuat tugas, pintasan pencarian, detail &amp; komentar, undangan peran, chat/log, dan pengaturan. Klik papan tetap tembus selama panduan aktif. Tekan <code>Esc</code> untuk menutup, atau ulangi kapan saja lewat tombol <strong>?</strong> di bilah judul.
+            </p>
+          </div>
+          <div class="ledger-row">
+            <div class="ledger-idx">05</div>
+            <div class="ledger-title">
+              <h3>Kontrol Jendela Desktop</h3>
+              <span>Mendukung cara kerja multi-tasking</span>
+            </div>
+            <p class="ledger-body">
+              Aktifkan <strong>Always on Top</strong> supaya papan selalu mengambang di atas aplikasi lain, atur agar tombol tutup menyembunyikan FishFlow ke <strong>system tray</strong> (keluar penuh lewat menu tray atau Pengaturan), dan nyalakan <strong>Launch on Startup</strong> jika ingin FishFlow ikut terbuka saat Windows menyala. Jendela bisa dikecilkan hingga <code>560×420</code> dan judul kartu tetap ditampilkan utuh.
+            </p>
+          </div>
+          <div class="ledger-row">
+            <div class="ledger-idx">06</div>
+            <div class="ledger-title">
+              <h3>Bahasa &amp; Tema</h3>
+              <span>Bahasa Indonesia sebagai bawaan</span>
+            </div>
+            <p class="ledger-body">
+              Antarmuka menggunakan Bahasa Indonesia secara default dan bisa diganti ke <strong>English</strong> di Pengaturan. Tersedia tema terang, gelap, atau mengikuti tema Windows, lengkap dengan peringatan notifikasi tenggat waktu.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 04 KEYBOARD & PREFS -->
+    <section class="section section-flat-top" id="pintasan">
+      <div class="wrap shortcut-split">
+        <div>
+          <div class="sec-label mb-12">Pintasan Keyboard</div>
+          <table class="kbd-table">
+            <tbody>
+              <tr><th scope="row">Buat tugas baru</th><td><kbd>N</kbd></td></tr>
+              <tr><th scope="row">Fokus ke pencarian</th><td><kbd>Ctrl</kbd><kbd>K</kbd> <span class="text-muted">atau</span> <kbd>/</kbd></td></tr>
+              <tr><th scope="row">Buka Pengaturan</th><td><kbd>Ctrl</kbd><kbd>,</kbd></td></tr>
+              <tr><th scope="row">Angkat &amp; geser kartu dengan keyboard</th><td><kbd>Space</kbd><kbd>↑↓</kbd></td></tr>
+              <tr><th scope="row">Bersihkan filter aktif / tutup dialog / tutup panduan</th><td><kbd>Esc</kbd></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div>
+          <div class="sec-label mb-12">Rincian Perlindungan Kesalahan</div>
+          <ul class="pref-list">
+            <li><strong>Konfirmasi sebelum hapus</strong>Setiap penghapusan tugas melewati dialog konfirmasi.</li>
+            <li><strong>Tombol Urungkan</strong>Salah hapus tugas? Klik <em>Urungkan</em> di notifikasi untuk mengembalikannya.</li>
+            <li><strong>Drag &amp; drop inklusif</strong>Mendukung mouse, touchpad, layar sentuh, dan keyboard.</li>
+            <li><strong>Tetap terbaca di jendela kecil</strong>Judul kartu selalu dibungkus penuh, tidak dipotong elipsis.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- 05 DOWNLOAD -->
+    <section class="download-section section-pad" id="download">
+      <div class="wrap download-grid">
+        <div class="download-copy">
+          <div class="sec-label">Unduh untuk Windows</div>
+          <h2>Pasang sekarang. Bekerja langsung.</h2>
+          <p>
+            Tersedia installer resmi dan versi portable untuk Windows 64-bit. Gratis digunakan tanpa batas waktu dan tanpa kartu kredit.
+          </p>
+          <div class="smartscreen-note">
+            <strong>Catatan Windows SmartScreen:</strong> instalasi FishFlow saat ini belum memakai sertifikat <em>code-signing</em> berbayar. Jika Windows menampilkan layar biru “Windows protected your PC”, klik <strong>More info → Run anyway</strong>.
+          </div>
+
+          <div class="dl-specs">
+            <div><span>Versi rilis</span><strong class="mono">v1.1.0 (Latest)</strong></div>
+            <div><span>Sistem operasi</span><strong>Windows 10 / 11 (x64)</strong></div>
+            <div><span>Runtime</span><strong>WebView2 (bawaan Windows)</strong></div>
+          </div>
+        </div>
+
+        <div>
+          <div class="pkg-list">
+            <div class="pkg-item is-featured">
+              <div>
+                <div class="pkg-name">Installer (Disarankan)</div>
+                <div class="pkg-file">FishFlow_1.1.0_x64-setup.exe · 2,57 MB</div>
+                <div class="pkg-desc">Memasang shortcut Start Menu dan ikon aplikasi. Update aplikasi tidak menghapus tugas lama Anda.</div>
+              </div>
+              <a class="btn btn-ocean" href="https://github.com/dikkyzzz/fishflow/releases/download/v1.1.0/FishFlow_1.1.0_x64-setup.exe">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                  <polyline points="7 10 12 15 17 10"></polyline>
+                  <line x1="12" y1="15" x2="12" y2="3"></line>
+                </svg>
+                Unduh Installer
+              </a>
+            </div>
+
+            <div class="pkg-item">
+              <div>
+                <div class="pkg-name">Versi Portable</div>
+                <div class="pkg-file">fishflow-portable.exe · 5,88 MB</div>
+                <div class="pkg-desc">Langsung dijalankan dari folder mana pun tanpa proses instalasi.</div>
+              </div>
+              <a class="btn btn-dark-outline" href="https://github.com/dikkyzzz/fishflow/releases/download/v1.1.0/fishflow-portable.exe">Unduh Portable</a>
+            </div>
+          </div>
+
+          <div class="pkg-links">
+            <a href="https://github.com/dikkyzzz/fishflow/releases/latest" rel="noopener">Semua rilis di GitHub Releases →</a>
+            <a href="https://github.com/dikkyzzz/fishflow" rel="noopener">Lihat repositori &amp; kode sumber →</a>
+            <a href="https://github.com/dikkyzzz/fishflow/issues" rel="noopener">Laporkan bug / beri saran →</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="footer-top">
+        <div class="footer-brand">
+          <a class="brand" href="/">
+            <img src="/assets/logo.svg" width="32" height="32" alt="">
+            <span class="brand-name">FishFlow</span>
+          </a>
+          <p>Aplikasi Kanban desktop untuk Windows. Dibuat untuk kerja pribadi yang tenang maupun kolaborasi tim yang tertib.</p>
+        </div>
+        <div class="footer-cols">
+          <div class="footer-col">
+            <h4>Produk</h4>
+            <ul>
+              <li><a href="#mode">Dua Mode Papan</a></li>
+              <li><a href="#izin">Tabel Aturan Izin</a></li>
+              <li><a href="#fitur">Fitur Utama</a></li>
+              <li><a href="#download">Unduh Aplikasi</a></li>
+            </ul>
+          </div>
+          <div class="footer-col">
+            <h4>Legal &amp; Privasi</h4>
+            <ul>
+              <li><a href="/tos">Syarat &amp; Ketentuan</a></li>
+              <li><a href="/policy">Kebijakan Privasi</a></li>
+            </ul>
+          </div>
+          <div class="footer-col">
+            <h4>Sumber</h4>
+            <ul>
+              <li><a href="https://github.com/dikkyzzz/fishflow" rel="noopener">GitHub Repository</a></li>
+              <li><a href="https://github.com/dikkyzzz/fishflow/releases" rel="noopener">GitHub Releases</a></li>
+              <li><a href="https://github.com/dikkyzzz/fishflow/issues" rel="noopener">Laporkan Masalah</a></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      <div class="footer-bottom">
+        <span>© 2026 FishFlow · realfish.biz.id</span>
+        <span>v1.1.0 · Windows 10 &amp; 11</span>
+      </div>
+    </div>
+  </footer>
+
+  <script src="/script.js?v=2" defer></script>
+</body>
+</html>
