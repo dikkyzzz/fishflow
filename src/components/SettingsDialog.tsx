@@ -1,6 +1,7 @@
 import { useState } from "react";
 import {
   Cloud,
+  Github,
   Keyboard,
   Monitor,
   Moon,
@@ -430,6 +431,23 @@ export function SettingsDialog() {
                   <Power className="h-3.5 w-3.5" /> {t("settings.quit")}
                 </Button>
               </div>
+            </div>
+
+            {/* Subtle credit footer */}
+            <div
+              className="mt-4 flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 border-t border-border/60 pt-3 text-center text-[10.5px] text-muted-foreground"
+              data-testid="credit-footer"
+            >
+              <span>{t("credit.footer")}</span>
+              <span aria-hidden="true" className="text-border">•</span>
+              <a
+                href="https://github.com/dikkyzzz"
+                target="_blank"
+                rel="noreferrer noopener"
+                className="inline-flex items-center gap-1 font-medium text-[#0284c7] hover:text-[#0369a1] hover:underline dark:text-[#38bdf8] dark:hover:text-[#7dd3fc]"
+              >
+                <Github className="h-3 w-3" /> {t("credit.github")}
+              </a>
             </div>
           </div>
         </DialogContent>

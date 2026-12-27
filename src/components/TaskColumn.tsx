@@ -17,9 +17,9 @@ import { SortableTaskCard } from "@/components/TaskCard";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 const STATUS_DOT: Record<ColumnId, string> = {
-  todo: "bg-[#0033cc]",
-  in_progress: "bg-[#d97706]",
-  done: "bg-[#009900]",
+  todo: "bg-zinc-400",
+  in_progress: "bg-amber-500",
+  done: "bg-emerald-500",
 };
 
 interface TaskColumnProps {
@@ -183,18 +183,12 @@ export const TaskColumn = memo(function TaskColumn({
         "group/section relative flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-md border bg-column transition-colors duration-150",
         isColumnDragging && "opacity-35",
         highlighted
-          ? "border-[#0033cc]/60 bg-column-drop ring-1 ring-[#0033cc]/25"
+          ? "border-[#0284c7]/60 bg-column-drop ring-1 ring-[#0284c7]/25"
           : isBeingDragged
             ? "border-border"
             : "border-border hover:border-zinc-300 dark:hover:border-zinc-600",
       )}
     >
-      {/* BMKG logo accent: blue + green horizontal lists */}
-      <div className="flex h-1 w-full shrink-0" aria-hidden="true">
-        <div className="h-full w-2/3 bg-[#0033cc] dark:bg-[#3b6cff]" />
-        <div className="h-full w-1/3 bg-[#009900] dark:bg-[#22c55e]" />
-      </div>
-
       {/* Column header */}
       <div
         className={cn(

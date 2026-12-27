@@ -24,6 +24,12 @@ export interface TaskComment {
   createdAt: string;
 }
 
+export interface TaskAssignee {
+  id: string;
+  name: string;
+  picture?: string | null;
+}
+
 export interface Task {
   id: string;
   title: string;
@@ -37,10 +43,17 @@ export interface Task {
   createdAt: string;
   updatedAt: string;
   completedAt: string | null;
-  /** Person responsible (PIC) — user id in cloud group, or null */
+  /** Multi-PIC list (2+ people). Legacy single-PIC fields mirror the first entry for compatibility. */
+  assignees?: TaskAssignee[];
+  assigneeIds?: string[];
+  /** Primary/first person responsible (PIC) — user id in cloud group, or null */
   assigneeId?: string | null;
   assigneeName?: string | null;
   assigneePicture?: string | null;
+  /** Visible claim proof: who claimed this unassigned task and when */
+  claimedById?: string | null;
+  claimedByName?: string | null;
+  claimedAt?: string | null;
   /** Verified creator user id (set by server on cloud boards) */
   createdById?: string | null;
   /** Progress comments with verified author name & timestamp */
@@ -76,6 +89,7 @@ export interface CreateTaskInput {
   priority?: Priority;
   deadline?: string | null;
   assigneeId?: string | null;
+  assigneeIds?: string[];
 }
 
 export interface UpdateTaskInput {
@@ -85,6 +99,7 @@ export interface UpdateTaskInput {
   priority?: Priority;
   deadline?: string | null;
   assigneeId?: string | null;
+  assigneeIds?: string[];
 }
 
 export type ThemeMode = "light" | "dark" | "system";

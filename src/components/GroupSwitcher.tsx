@@ -58,7 +58,7 @@ export function GroupSwitcher({ compact = false, tiny = false }: { compact?: boo
           )}
         >
           {activeCloudGroup ? (
-            <Cloud className="h-3.5 w-3.5 shrink-0 text-blue-500" />
+            <Cloud className="h-3.5 w-3.5 shrink-0 text-[#0284c7] dark:text-[#38bdf8]" />
           ) : (
             <Laptop className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
           )}
@@ -67,7 +67,7 @@ export function GroupSwitcher({ compact = false, tiny = false }: { compact?: boo
             <span
               className={cn(
                 "h-1.5 w-1.5 shrink-0 rounded-full",
-                connectionStatus === "online" ? "bg-emerald-500" : "bg-amber-500",
+                connectionStatus === "online" ? "bg-[#0284c7]" : "bg-amber-500",
               )}
               title={
                 connectionStatus === "online"
@@ -121,7 +121,7 @@ export function GroupSwitcher({ compact = false, tiny = false }: { compact?: boo
               data-group-id={g.id}
             >
               <span className="flex items-center gap-2 min-w-0">
-                <Cloud className="h-3.5 w-3.5 text-blue-500 shrink-0" />
+                <Cloud className="h-3.5 w-3.5 text-[#0284c7] dark:text-[#38bdf8] shrink-0" />
                 <span className="flex flex-col min-w-0">
                   <span className="truncate font-medium">{g.name}</span>
                   <span className="text-[10px] font-normal text-muted-foreground">

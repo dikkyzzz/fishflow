@@ -1,4 +1,4 @@
-import type { Column, Task, TaskComment, TaskCompletionProof } from "@/types";
+import type { Column, Task, TaskAssignee, TaskComment, TaskCompletionProof } from "@/types";
 import type { BoardOpName } from "@/cloud/syncBridge";
 import { sortByPosition } from "@/lib/ordering";
 
@@ -71,6 +71,33 @@ export function applyBoardOpToState(
             updatedAt: nowIso,
           };
         }),
+      };
+    }
+
+    case "task.claim": {
+      const id = String(payload.id || "");
+      return {
+        ...state,
+        tasks: state.tasks.map((task) =>
+          task.id === id
+            ? {
+                ...task,
+                assignees: Array.isArray(payload.assignees)
+                  ? (payload.assignees as TaskAssignee[])
+                  : task.assignees,
+                assigneeIds: Array.isArray(payload.assigneeIds)
+                  ? (payload.assigneeIds as string[])
+                  : task.assigneeIds,
+                assigneeId: (payload.assigneeId as string | null | undefined) ?? task.assigneeId,
+                assigneeName: (payload.assigneeName as string | null | undefined) ?? task.assigneeName,
+                assigneePicture: (payload.assigneePicture as string | null | undefined) ?? task.assigneePicture,
+                claimedById: (payload.claimedById as string | null | undefined) ?? task.claimedById,
+                claimedByName: (payload.claimedByName as string | null | undefined) ?? task.claimedByName,
+                claimedAt: (payload.claimedAt as string | null | undefined) ?? task.claimedAt,
+                updatedAt: nowIso,
+              }
+            : task,
+        ),
       };
     }
 

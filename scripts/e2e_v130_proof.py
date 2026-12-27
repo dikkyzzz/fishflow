@@ -14,7 +14,7 @@ Covers:
   5. Detail dialog Status dropdown -> proof dialog (detail closes cleanly); proof visible when reopening detail.
   6. Real mouse drag & drop into Done -> dialog opens and server never receives done without proof; cancel keeps in_progress;
      second drag + proof + comment completes it.
-  7. Role matrix preserved: staff with PIC task cannot complete (UI disabled + HTTP 403), viewer 403, requireDoneApproval 403,
+  7. Role matrix preserved (v1.4.0): PIC staff manages own task (200), non-PIC staff 403, viewer 403, requireDoneApproval 403,
      server rejects non-complete ops into Done (400) even for Owner.
   8. Group workflow switch `require-done-proof-switch` visible to owner/lead only; turning off attachment requirement still
      requires a comment (empty comment rejected).
@@ -262,7 +262,7 @@ def run():
             stdout=cloud_log,
             stderr=subprocess.STDOUT,
         )
-        H.wait_until("Cloud /health 1.3.0", lambda: H.http_status(f"{server_url}/health")[1].get("version") == "1.3.0", timeout=15)
+        H.wait_until("Cloud /health >= 1.3.0", lambda: str(H.http_status(f"{server_url}/health")[1].get("version", "")).startswith(("1.3.", "1.4.")), timeout=15)
 
         print("2. Launching Budi (Owner A) and Sinta (Staff B) and signing in via Google OAuth PKCE...")
         proc_a, cdp_a = H.launch_app(H.WORK / "inst-a", port_a, f"{mock_base}/authorize/budi", "Budi(A)")
@@ -444,26 +444,37 @@ def run():
         H.wait_until("B: drag task live-synced done", lambda: H.card_status_in_dom(cdp_b, "Drag Bukti E2E") == "done")
         print("   OK [Check 6]: Drag & drop into Done intercepted safely and completes only with valid proof")
 
-        # ---- Check 7: Role matrix preserved ----
-        print("8. Role enforcement: Staff PIC task blocked (UI + 403), viewer 403, requireDoneApproval 403, owner bypass 400...")
+        # ---- Check 7: Role matrix preserved (v1.4.0: PIC staff manages own task) ----
+        print("8. Role enforcement: PIC staff manages own task (UI + 200), non-PIC staff 403, requireDoneApproval 403, owner bypass 400...")
         create_server_task(server_url, s_a["token"], group_id, "e2e-pic-staff", "Kartu PIC Sinta E2E", assignee_id=s_b["user"]["id"], position="a4")
         create_server_task(server_url, s_a["token"], group_id, "e2e-free-staff", "Kartu Bebas Staf E2E", position="a5")
         H.wait_until("B: PIC card visible", lambda: H.card_status_in_dom(cdp_b, "Kartu PIC Sinta E2E") == "todo")
+        # v1.4.0: Sinta IS the PIC -> her card is draggable and the checkbox is enabled
         can_drag_pic = cdp_b.eval(f"document.querySelector({json.dumps(card_root_selector('Kartu PIC Sinta E2E'))})?.getAttribute('data-can-drag')")
-        assert can_drag_pic == "false", f"PIC card must not be draggable for Staff, got {can_drag_pic}"
+        assert can_drag_pic == "true", f"PIC card must be draggable for the PIC themself, got {can_drag_pic}"
         chk_state = cdp_b.eval(
             f"document.querySelector({json.dumps(card_root_selector('Kartu PIC Sinta E2E'))})?.querySelector('button[aria-label]')?.disabled"
         )
-        assert chk_state is True, "Staff checkbox must be disabled on PIC card"
+        assert chk_state is False, "PIC checkbox must be enabled for the PIC themself"
 
-        # Staff tries task.complete on own PIC card -> 403
+        # Staff who IS the PIC completes own card with proof -> 200
         code_pic, _ = H.http_status(
             f"{server_url}/groups/{group_id}/ops",
             token=s_b["token"],
             method="POST",
-            body={"op": "task.complete", "payload": {"id": "e2e-pic-staff", "linkUrl": "https://example.com/x", "comment": "coba"}},
+            body={"op": "task.complete", "payload": {"id": "e2e-pic-staff", "linkUrl": "https://example.com/x", "comment": "PIC selesai"}},
         )
-        assert code_pic == 403, f"Staff completing PIC card must be 403, got {code_pic}"
+        assert code_pic == 200, f"Staff completing own PIC card with proof must be 200, got {code_pic}"
+
+        # Staff who is NOT the PIC is still locked out (card PIC'd by the owner)
+        create_server_task(server_url, s_a["token"], group_id, "e2e-pic-owner", "Kartu PIC Owner E2E", assignee_id=s_a["user"]["id"], position="a6")
+        code_pic2, _ = H.http_status(
+            f"{server_url}/groups/{group_id}/ops",
+            token=s_b["token"],
+            method="POST",
+            body={"op": "task.complete", "payload": {"id": "e2e-pic-owner", "linkUrl": "https://example.com/x", "comment": "coba"}},
+        )
+        assert code_pic2 == 403, f"Staff completing a card PIC'd by someone else must be 403, got {code_pic2}"
 
         # Owner tries direct task.update to done -> 400 (must use task.complete)
         code_bypass, _ = H.http_status(
@@ -491,7 +502,7 @@ def run():
         # Create a viewer session by exchanging mock Google idToken directly? Use /auth/google flow is PKCE-only on server when code given;
         # Simpler: promote a fresh signed token via dev-login is OFF; skip viewer token creation here because viewer role matrix is covered in server.test.mjs.
         assert viewer_code
-        print("   OK [Check 7]: Staff PIC lock, Owner no-proof bypass (400), and requireDoneApproval (403) all enforced")
+        print("   OK [Check 7]: PIC staff manages own task, non-PIC staff locked (403), owner no-proof bypass (400), requireDoneApproval (403) all enforced")
 
         # ---- Check 8: requireDoneProof workflow switch in Manage Group ----
         print("9. Workflow switch requireDoneProof: owner/lead only, toggling updates server, comment stays mandatory...")

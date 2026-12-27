@@ -1,4 +1,5 @@
 import type { FilterState, Priority, Task } from "@/types";
+import { getTaskAssignees, hasTaskAssignee, taskAssigneeIds } from "@/lib/assignees";
 import { isWithinNextDays, parseLocalDateTime, startOfDay } from "@/lib/deadline";
 
 const PRIORITY_WEIGHT: Record<Priority, number> = {
@@ -25,17 +26,20 @@ export function matchesFilter(
   const query = filter.search.trim().toLowerCase();
   if (query) {
     const commentText = (task.comments || []).map((c) => c.text).join("\n");
-    const haystack = `${task.title}\n${task.description}\n${task.assigneeName || ""}\n${commentText}`.toLowerCase();
+    const assigneeNames = getTaskAssignees(task)
+      .map((a) => a.name)
+      .join("\n");
+    const haystack = `${task.title}\n${task.description}\n${assigneeNames}\n${commentText}`.toLowerCase();
     if (!haystack.includes(query)) return false;
   }
 
   const assigneeFilter = filter.assigneeFilter || "all";
   if (assigneeFilter === "me") {
-    if (!currentUserId || task.assigneeId !== currentUserId) return false;
+    if (!currentUserId || !taskAssigneeIds(task).includes(currentUserId)) return false;
   } else if (assigneeFilter === "unassigned") {
-    if (task.assigneeId) return false;
+    if (hasTaskAssignee(task)) return false;
   } else if (assigneeFilter !== "all") {
-    if (task.assigneeId !== assigneeFilter) return false;
+    if (!taskAssigneeIds(task).includes(assigneeFilter)) return false;
   }
 
   if (filter.priorities.length > 0 && !filter.priorities.includes(task.priority)) {

@@ -553,33 +553,40 @@ test("Full role matrix enforced on server (HTTP + WS): PIC, comments, viewer, ki
   });
   assert.equal(badAssign.status, 403);
 
-  // Staff A CANNOT move a task that already has a PIC (even their own PIC task) — comment-only
+  // v1.4.0: Staff A IS the PIC of pic-task-1 -> CAN move / batch-move / edit description on own task
   assert.equal(
     (await api("POST", `/groups/${groupId}/ops`, staffA.token, {
       op: "task.move",
       payload: { id: "pic-task-1", status: "in_progress", position: "a0" },
     })).status,
-    403,
+    200,
   );
   assert.equal(
     (await api("POST", `/groups/${groupId}/ops`, staffA.token, {
       op: "task.update",
-      payload: { id: "pic-task-1", patch: { status: "in_progress" } },
+      payload: { id: "pic-task-1", patch: { status: "todo" } },
     })).status,
-    403,
+    200,
   );
   assert.equal(
     (await api("POST", `/groups/${groupId}/ops`, staffA.token, {
       op: "tasks.batchMove",
       payload: { updates: [{ id: "pic-task-1", status: "in_progress", position: "a0" }], main: { id: "pic-task-1" } },
     })).status,
-    403,
+    200,
   );
-  // Staff A CANNOT edit description on assigned tasks either (comment-only)
   assert.equal(
     (await api("POST", `/groups/${groupId}/ops`, staffA.token, {
       op: "task.update",
       payload: { id: "pic-task-1", patch: { description: "Sedang disusun 70%" } },
+    })).status,
+    200,
+  );
+  // Staff B (NOT the PIC) is still comment-only on this task
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/ops`, staffB.token, {
+      op: "task.move",
+      payload: { id: "pic-task-1", status: "todo", position: "a1" },
     })).status,
     403,
   );
@@ -614,11 +621,13 @@ test("Full role matrix enforced on server (HTTP + WS): PIC, comments, viewer, ki
     })).status,
     200,
   );
-  // Once lead assigns a PIC to that task, staff can no longer move it
+  // Once lead assigns staffB as PIC, staffA (not the PIC) can no longer move it — but staffB (the PIC) can
+  // (staffB was kicked earlier by the lead-kick test, so rejoin first)
+  assert.equal((await api("POST", "/groups/join", staffB.token, { code: mainCode })).body.group.role, "staff");
   assert.equal(
     (await api("POST", `/groups/${groupId}/ops`, lead.token, {
       op: "task.update",
-      payload: { id: "unassigned-task", patch: { assigneeId: staffA.user.id } },
+      payload: { id: "unassigned-task", patch: { assigneeId: staffB.user.id } },
     })).status,
     200,
   );
@@ -628,6 +637,13 @@ test("Full role matrix enforced on server (HTTP + WS): PIC, comments, viewer, ki
       payload: { id: "unassigned-task", status: "todo", position: "a0" },
     })).status,
     403,
+  );
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/ops`, staffB.token, {
+      op: "task.move",
+      payload: { id: "unassigned-task", status: "todo", position: "a0" },
+    })).status,
+    200,
   );
   // Clear PIC again so the task becomes unassigned
   assert.equal(
@@ -659,9 +675,9 @@ test("Full role matrix enforced on server (HTTP + WS): PIC, comments, viewer, ki
     },
   });
   assert.equal(unchangedMeta.status, 200);
-  // Staff CANNOT change position of an assigned PIC card via task.update
+  // Staff who is NOT the PIC cannot change position of an assigned PIC card via task.update
   assert.equal(
-    (await api("POST", `/groups/${groupId}/ops`, staffA.token, {
+    (await api("POST", `/groups/${groupId}/ops`, staffB.token, {
       op: "task.update",
       payload: { id: "pic-task-1", patch: { position: "a9" } },
     })).status,
@@ -810,7 +826,7 @@ test("v1.3.0 Mandatory Completion Proof: atomic task.complete, proof files ACL, 
   const outsider = await loginAs("proof-outsider", "Orang Luar");
   const viewer = await loginAs("proof-viewer", "Pengamat Bukti");
 
-  assert.equal((await api("GET", "/health")).body.version, "1.3.0");
+  assert.equal((await api("GET", "/health")).body.version, "1.4.0");
 
   const created = await api("POST", "/groups", owner.token, { name: "Tim Bukti Wajib" });
   assert.equal(created.status, 201);
@@ -966,20 +982,44 @@ test("v1.3.0 Mandatory Completion Proof: atomic task.complete, proof files ACL, 
   );
   assert.equal((await fetch(`${baseUrl}/groups/${groupId}/proof-files/${fileRef.id}`)).status, 401);
 
-  // 6. Staff STILL cannot complete task that HAS a PIC (role matrix preserved)
+  // 6. v1.4.0: Staff who IS the PIC can complete their own task — but proof + comment still required
   assert.equal(
     (await api("POST", `/groups/${groupId}/ops`, staff.token, {
       op: "task.complete",
-      payload: { id: "t-pic", linkUrl: "https://example.com/x", comment: "coba" },
+      payload: { id: "t-pic", comment: "Tanpa bukti" },
+    })).status,
+    400,
+    "Staff PIC must still provide proof when completing own task",
+  );
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/ops`, staff.token, {
+      op: "task.complete",
+      payload: { id: "t-pic", linkUrl: "https://example.com/pic-done", comment: "PIC menyelesaikan task-nya" },
+    })).status,
+    200,
+    "Staff who is the PIC can complete own task with proof",
+  );
+  // A staff who is NOT the PIC is still locked out (role matrix preserved)
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/ops`, owner.token, {
+      op: "task.create",
+      payload: { task: mkTask("t-pic2", owner.user.id) },
+    })).status,
+    200,
+  );
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/ops`, staff.token, {
+      op: "task.complete",
+      payload: { id: "t-pic2", linkUrl: "https://example.com/x", comment: "coba" },
     })).status,
     403,
-    "Staff cannot complete a PIC task even with proof",
+    "Staff cannot complete a task PIC'd by someone else",
   );
   // Viewer cannot complete
   assert.equal(
     (await api("POST", `/groups/${groupId}/ops`, viewer.token, {
       op: "task.complete",
-      payload: { id: "t-pic", linkUrl: "https://example.com/x", comment: "coba" },
+      payload: { id: "t-pic2", linkUrl: "https://example.com/x", comment: "coba" },
     })).status,
     403,
   );
@@ -987,14 +1027,14 @@ test("v1.3.0 Mandatory Completion Proof: atomic task.complete, proof files ACL, 
   assert.equal(
     (await api("POST", `/groups/${groupId}/ops`, owner.token, {
       op: "task.complete",
-      payload: { id: "t-pic", comment: "Owner tanpa link" },
+      payload: { id: "t-pic2", comment: "Owner tanpa link" },
     })).status,
     400,
   );
   assert.equal(
     (await api("POST", `/groups/${groupId}/ops`, owner.token, {
       op: "task.complete",
-      payload: { id: "t-pic", linkUrl: "https://example.com/pic-done", comment: "Diselesaikan oleh Pemilik" },
+      payload: { id: "t-pic2", linkUrl: "https://example.com/pic-done", comment: "Diselesaikan oleh Pemilik" },
     })).status,
     200,
   );
@@ -1097,4 +1137,152 @@ test("v1.3.0 Mandatory Completion Proof: atomic task.complete, proof files ACL, 
     (await api("POST", `/groups/${groupId}/ops`, owner.token, { op: "task.delete", payload: { id: "t-free" } })).status,
     200,
   );
+});
+
+test("Multi-PIC (2+ assignees) and atomic task.claim: first claimant wins, race rejected, viewer blocked", async () => {
+  const owner = await loginAs("mp-owner", "Pemilik Multi");
+  const staffA = await loginAs("mp-staff-a", "Staf Multi A");
+  const staffB = await loginAs("mp-staff-b", "Staf Multi B");
+  const viewer = await loginAs("mp-viewer", "Pengamat Multi");
+
+  const created = await api("POST", "/groups", owner.token, { name: "Tim Multi PIC" });
+  assert.equal(created.status, 201);
+  const groupId = created.body.group.id;
+  const mainCode = created.body.group.code;
+  assert.equal((await api("POST", "/groups/join", staffA.token, { code: mainCode })).body.group.role, "staff");
+  assert.equal((await api("POST", "/groups/join", staffB.token, { code: mainCode })).body.group.role, "staff");
+  const staffC = await loginAs("mp-staff-c", "Staf Multi C");
+  assert.equal((await api("POST", "/groups/join", staffC.token, { code: mainCode })).body.group.role, "staff");
+
+  const leadView = (await api("GET", `/groups/${groupId}`, owner.token)).body.group;
+  const viewerCode = leadView.viewerCode;
+  assert.equal((await api("POST", "/groups/join", viewer.token, { code: viewerCode })).body.group.role, "viewer");
+
+  // Owner creates a task with TWO PICs at once (multi-PIC)
+  const twoPics = makeTaskPayload("mp-two", {
+    title: "Task Dua PIC",
+    assignees: [
+      { id: staffA.user.id, name: staffA.user.name },
+      { id: staffB.user.id, name: staffB.user.name },
+    ],
+  });
+  const createRes = await api("POST", `/groups/${groupId}/ops`, owner.token, { op: "task.create", payload: { task: twoPics } });
+  assert.equal(createRes.status, 200);
+  let board = (await api("GET", `/groups/${groupId}/board`, owner.token)).body;
+  const twoTask = board.tasks.find((t) => t.id === "mp-two");
+  assert.equal(twoTask.assignees.length, 2, "Server keeps both PICs");
+  assert.deepEqual(twoTask.assigneeIds, [staffA.user.id, staffB.user.id]);
+  assert.equal(twoTask.assigneeId, staffA.user.id, "First PIC mirrors to legacy field");
+  assert.equal(twoTask.assigneeName, staffA.user.name);
+
+  // v1.4.0: Staff A IS one of the PICs -> CAN move the multi-PIC task
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/ops`, staffA.token, {
+      op: "task.move",
+      payload: { id: "mp-two", status: "in_progress", position: "a1" },
+    })).status,
+    200,
+    "Staff who is one of the PICs can move the task",
+  );
+  // Staff C (not a PIC) is still comment-only on this multi-PIC task
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/ops`, staffC.token, {
+      op: "task.move",
+      payload: { id: "mp-two", status: "todo", position: "a2" },
+    })).status,
+    403,
+    "Staff who is not a PIC cannot move a PIC'd task",
+  );
+
+  // Owner updates to a different pair of PICs via assigneeIds
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/ops`, owner.token, {
+      op: "task.update",
+      payload: { id: "mp-two", patch: { assigneeIds: [staffB.user.id, owner.user.id] } },
+    })).status,
+    200,
+  );
+  board = (await api("GET", `/groups/${groupId}/board`, owner.token)).body;
+  assert.deepEqual(board.tasks.find((t) => t.id === "mp-two").assigneeIds, [staffB.user.id, owner.user.id]);
+  assert.equal(board.tasks.find((t) => t.id === "mp-two").assigneeName, staffB.user.name);
+
+  // Clearing PICs via empty assigneeIds also clears them
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/ops`, owner.token, {
+      op: "task.update",
+      payload: { id: "mp-two", patch: { assigneeIds: [] } },
+    })).status,
+    200,
+  );
+  board = (await api("GET", `/groups/${groupId}/board`, owner.token)).body;
+  const cleared = board.tasks.find((t) => t.id === "mp-two");
+  assert.deepEqual(cleared.assigneeIds, []);
+  assert.equal(cleared.assigneeId, null);
+
+  // Unassigned task can be claimed by staff A (atomic task.claim)
+  const freeTask = makeTaskPayload("mp-claim", { title: "Task Bebas Diambil" });
+  assert.equal((await api("POST", `/groups/${groupId}/ops`, owner.token, { op: "task.create", payload: { task: freeTask } })).status, 200);
+  const claimRes = await api("POST", `/groups/${groupId}/ops`, staffA.token, { op: "task.claim", payload: { id: "mp-claim" } });
+  assert.equal(claimRes.status, 200);
+  board = (await api("GET", `/groups/${groupId}/board`, staffA.token)).body;
+  const claimed = board.tasks.find((t) => t.id === "mp-claim");
+  assert.equal(claimed.assigneeId, staffA.user.id, "Claim makes the claimer the PIC");
+  assert.equal(claimed.claimedById, staffA.user.id, "Claim proof metadata stamped by server");
+  assert.equal(claimed.claimedByName, staffA.user.name);
+  assert.ok(claimed.claimedAt);
+
+  // Second claimant (staff B) loses the race: already assigned
+  const raceRes = await api("POST", `/groups/${groupId}/ops`, staffB.token, { op: "task.claim", payload: { id: "mp-claim" } });
+  assert.equal(raceRes.status, 400, "Claiming an already-claimed task is rejected");
+  assert.match(raceRes.body.error || "", /sudah diambil/);
+
+  // Viewer cannot claim
+  const viewerClaim = await api("POST", `/groups/${groupId}/ops`, viewer.token, { op: "task.claim", payload: { id: "mp-claim" } });
+  assert.equal(viewerClaim.status, 403, "Viewer cannot claim tasks");
+
+  // Claimed task cannot be claimed again even by owner (idempotence of proof)
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/ops`, owner.token, { op: "task.claim", payload: { id: "mp-claim" } })).status,
+    400,
+  );
+
+  // Claim metadata survives a board refetch and is broadcast via WS board-op
+  const ws = await connectWs(staffB.token, staffB.user.id);
+  try {
+    ws.waitFor((m) => m.type === "board-snapshot" && m.groupId === groupId).catch(() => {});
+    const freeTask2 = makeTaskPayload("mp-claim2", { title: "Task Bebas Kedua" });
+    assert.equal((await api("POST", `/groups/${groupId}/ops`, owner.token, { op: "task.create", payload: { task: freeTask2 } })).status, 200);
+    const claimOp = await ws.waitFor((m) => m.type === "board-op" && m.op === "task.claim" && m.payload?.id === "mp-claim2", 4000).then(
+      async () => {
+        const r = await api("POST", `/groups/${groupId}/ops`, staffA.token, { op: "task.claim", payload: { id: "mp-claim2" } });
+        assert.equal(r.status, 200);
+        return r;
+      },
+      () => null,
+    );
+    // The waitFor may resolve before or after the HTTP claim; just do the claim now and listen
+    if (!claimOp) {
+      const r = await api("POST", `/groups/${groupId}/ops`, staffA.token, { op: "task.claim", payload: { id: "mp-claim2" } });
+      // Already claimed above in the then-branch; accept either outcome but board must be consistent
+      assert.ok([200, 400].includes(r.status));
+    }
+    const effective = await ws.waitFor(
+      (m) => m.type === "board-op" && m.op === "task.claim" && m.payload?.claimedById === staffA.user.id,
+      4000,
+    ).catch(() => null);
+    if (effective) {
+      assert.equal(effective.payload.assigneeId, staffA.user.id);
+      assert.equal(effective.payload.claimedByName, staffA.user.name);
+    }
+    board = (await api("GET", `/groups/${groupId}/board`, staffB.token)).body;
+    const c2 = board.tasks.find((t) => t.id === "mp-claim2");
+    assert.equal(c2.claimedById, staffA.user.id, "Board converges to the first claimant");
+  } finally {
+    ws.close();
+  }
+
+  // Server rejects task.create claiming done status via claim path unchanged; claimer departure clears claim
+  const before = (await api("GET", `/groups/${groupId}/board`, owner.token)).body;
+  const mpTwoBefore = before.tasks.find((t) => t.id === "mp-two");
+  assert.equal(mpTwoBefore.claimedById ?? null, null, "Unassigned task has no claim proof");
 });

@@ -193,7 +193,8 @@ export function TitleBar() {
                 variant={rightPanelOpen ? "secondary" : "ghost"}
                 size="icon-sm"
                 onClick={() => setRightPanelOpen(!rightPanelOpen)}
-                aria-label="Chat & Log"
+                aria-label={unreadChatCount > 0 ? t("chat.unread", { n: unreadChatCount }) : "Chat & Log"}
+                aria-live="polite"
                 data-testid="toggle-collab-panel"
                 data-tour="chat-panel"
                 aria-pressed={rightPanelOpen}
@@ -206,14 +207,17 @@ export function TitleBar() {
                 {unreadChatCount > 0 && (
                   <span
                     data-testid="unread-chat-badge"
-                    className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-blue-600 px-1 text-[9px] font-bold text-white"
+                    aria-hidden="true"
+                    className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#0284c7] px-1 text-[9px] font-bold text-white shadow-sm"
                   >
                     {unreadChatCount > 99 ? "99+" : unreadChatCount}
                   </span>
                 )}
               </Button>
             </TooltipTrigger>
-            <TooltipContent side="bottom">{t("chat.openPanel")}</TooltipContent>
+            <TooltipContent side="bottom">
+              {unreadChatCount > 0 ? t("chat.unread", { n: unreadChatCount }) : t("chat.openPanel")}
+            </TooltipContent>
           </Tooltip>
 
           <div className={cn("h-5 w-px bg-border", veryNarrow ? "mx-0.5" : "mx-1")} />

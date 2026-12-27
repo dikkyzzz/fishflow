@@ -64,18 +64,47 @@ export function canSetMemberRole(actorRole, nextRole) {
   return actorRole === "owner" && ["lead", "staff", "viewer"].includes(nextRole);
 }
 
+/** Collect deduped PIC user ids from multi-PIC fields plus legacy single-PIC field. */
+export function taskAssigneeIds(task) {
+  const out = [];
+  const seen = new Set();
+  const push = (id) => {
+    if (typeof id !== "string" || !id || seen.has(id)) return;
+    seen.add(id);
+    out.push(id);
+  };
+  if (Array.isArray(task?.assignees)) {
+    for (const a of task.assignees) push(typeof a === "string" ? a : a?.id);
+  }
+  if (Array.isArray(task?.assigneeIds)) {
+    for (const id of task.assigneeIds) push(id);
+  }
+  push(task?.assigneeId);
+  return out;
+}
+
+export function hasTaskAssignee(task) {
+  return taskAssigneeIds(task).length > 0;
+}
+
+/** Whether userId is one of the task's PICs (multi-PIC aware; also matches legacy assigneeId). */
+export function isTaskPic(task, userId) {
+  const id = String(userId || "");
+  return Boolean(id) && taskAssigneeIds(task).includes(id);
+}
+
 export function canStaffTouchTask(userId, task) {
-  void userId;
-  return !task.assigneeId;
+  // v1.4.0: staff may edit the description of tasks without a PIC, and of tasks where they are one of the PICs.
+  return !hasTaskAssignee(task) || isTaskPic(task, userId);
 }
 
 export function canMoveTaskToStatus(role, userId, task, nextStatus, requireDoneApproval) {
-  void userId;
   if (role === "viewer") return false;
   if (role === "owner" || role === "lead") return true;
   if (role === "staff") {
-    // Tasks with an assigned PIC are comment-only for staff (including the PIC themselves).
-    if (task.assigneeId) return false;
+    // v1.4.0: staff may move tasks without a PIC, and tasks where they are one of the PICs.
+    // Tasks PIC'd by someone else stay comment-only for staff.
+    if (hasTaskAssignee(task) && !isTaskPic(task, userId)) return false;
     if (nextStatus !== task.status && nextStatus === "done" && requireDoneApproval) {
       return false;
     }
@@ -184,8 +213,8 @@ export function assertBoardOpAllowed({ role, userId, board, group, op, payload, 
     // requireDoneProof only controls whether an attachment (file/link) is also mandatory.
     throw new Error(
       requireProof
-        ? "Bukti penyelesaian wajib diisi: tandai Selesai lewat tombol Selesaikan Tugas dengan melampirkan file atau link bukti serta komentar hasil."
-        : "Komentar penyelesaian wajib diisi: tandai Selesai lewat tombol Selesaikan Tugas dan isi komentar hasil penyelesaian.",
+        ? "Bukti penyelesaian wajib diisi: tandai Selesai lewat tombol Selesaikan Task dengan melampirkan file atau link bukti serta komentar hasil."
+        : "Komentar penyelesaian wajib diisi: tandai Selesai lewat tombol Selesaikan Task dan isi komentar hasil penyelesaian.",
     );
   };
 
@@ -195,23 +224,40 @@ export function assertBoardOpAllowed({ role, userId, board, group, op, payload, 
     }
   };
 
+  const assigneeIdsFromInput = (obj) => {
+    if (Array.isArray(obj?.assignees)) {
+      return obj.assignees
+        .map((a) => (typeof a === "string" ? a : a?.id))
+        .filter((id) => typeof id === "string" && id);
+    }
+    if (Array.isArray(obj?.assigneeIds)) {
+      return obj.assigneeIds.filter((id) => typeof id === "string" && id);
+    }
+    if (obj?.assigneeId !== undefined) {
+      return obj.assigneeId ? [String(obj.assigneeId)] : [];
+    }
+    return null;
+  };
+  const hasAssignmentInput = (obj) =>
+    obj?.assignees !== undefined || obj?.assigneeIds !== undefined || obj?.assigneeId !== undefined;
+
   const assertCanMoveTask = (task, nextStatus) => {
     if (!task) return;
     if (role === "staff") {
-      if (task.assigneeId) {
+      if (hasTaskAssignee(task) && !isTaskPic(task, userId)) {
         throw new PermissionError(
-          "Tugas yang sudah memiliki PIC hanya dapat diberi komentar oleh Staf (termasuk PIC-nya sendiri). Perpindahan kolom dilakukan Pemilik atau Ketua Tim.",
+          "Task ini sudah memiliki PIC lain — bagi Staf bersifat komentar saja. Perpindahan dilakukan oleh PIC task, Pemilik, atau Ketua Tim.",
         );
       }
       if (nextStatus !== task.status && nextStatus === "done" && requireDoneApproval) {
         throw new PermissionError(
-          "Pemindahan tugas ke Selesai memerlukan persetujuan Ketua Tim atau Pemilik.",
+          "Pemindahan task ke Selesai memerlukan persetujuan Ketua Tim atau Pemilik.",
         );
       }
       return;
     }
     if (!canMoveTaskToStatus(role, userId, task, nextStatus, requireDoneApproval)) {
-      throw new PermissionError("Peran Anda tidak diizinkan memindahkan tugas ini.");
+      throw new PermissionError("Peran Anda tidak diizinkan memindahkan task ini.");
     }
   };
 
@@ -220,16 +266,19 @@ export function assertBoardOpAllowed({ role, userId, board, group, op, payload, 
       assertNotViewer();
       const t = payload?.task;
       if (!t || typeof t.id !== "string" || !String(t.title || "").trim()) {
-        throw new Error("Data tugas tidak lengkap");
+        throw new Error("Data task tidak lengkap");
       }
-      if (t.assigneeId != null && t.assigneeId !== "" && !isMemberId(t.assigneeId)) {
-        throw new PermissionError("Penanggung jawab (PIC) harus merupakan anggota grup ini.");
+      const createAssignees = assigneeIdsFromInput(t) || [];
+      for (const aid of createAssignees) {
+        if (!isMemberId(aid)) {
+          throw new PermissionError("Penanggung jawab (PIC) harus merupakan anggota grup ini.");
+        }
       }
-      if (role === "staff" && t.assigneeId && t.assigneeId !== userId) {
+      if (role === "staff" && createAssignees.some((aid) => aid !== userId)) {
         throw new PermissionError("Staf hanya dapat menetapkan PIC ke dirinya sendiri. Serahkan pembagian PIC kepada Ketua Tim.");
       }
       if (role === "staff" && t.status === "done" && requireDoneApproval) {
-        throw new PermissionError("Pemindahan tugas ke Selesai memerlukan persetujuan Ketua Tim atau Pemilik.");
+        throw new PermissionError("Pemindahan task ke Selesai memerlukan persetujuan Ketua Tim atau Pemilik.");
       }
       if (t.status === "done") assertProofViaCompleteOp("todo");
       return;
@@ -243,29 +292,48 @@ export function assertBoardOpAllowed({ role, userId, board, group, op, payload, 
 
       if (p.status !== undefined && p.status !== prev.status) {
         if (!["todo", "in_progress", "done"].includes(p.status)) {
-          throw new Error("Status tugas tidak valid");
+          throw new Error("Status task tidak valid");
         }
         assertCanMoveTask(prev, p.status);
         if (p.status === "done") assertProofViaCompleteOp(prev.status);
       }
 
+      if (hasAssignmentInput(p)) {
+        const incomingIds = assigneeIdsFromInput(p) || [];
+        for (const aid of incomingIds) {
+          if (!isMemberId(aid)) {
+            throw new PermissionError("Penanggung jawab (PIC) harus merupakan anggota grup ini.");
+          }
+        }
+      }
+
       if (role === "staff") {
+        const prevIds = taskAssigneeIds(prev);
+        let assigneeChanged = false;
+        if (hasAssignmentInput(p)) {
+          const incoming = assigneeIdsFromInput(p) || [];
+          const uniqueIncoming = [...new Set(incoming)];
+          const uniquePrev = [...new Set(prevIds)];
+          assigneeChanged =
+            uniqueIncoming.length !== uniquePrev.length ||
+            uniqueIncoming.some((id) => !uniquePrev.includes(id));
+        }
         const metaChanged =
           (p.title !== undefined && p.title !== prev.title) ||
           (p.priority !== undefined && p.priority !== prev.priority) ||
           (p.deadline !== undefined && p.deadline !== prev.deadline) ||
-          (p.assigneeId !== undefined && (p.assigneeId || null) !== (prev.assigneeId || null));
+          assigneeChanged;
         if (metaChanged) {
           throw new PermissionError(
             "Staf tidak dapat mengubah judul, prioritas, tenggat, atau PIC. Tulis usulan Anda di catatan atau komentar.",
           );
         }
-        if (p.position !== undefined && p.position !== prev.position && prev.assigneeId) {
-          throw new PermissionError("Staf tidak dapat mengubah urutan kartu tugas yang sudah memiliki PIC.");
+        if (p.position !== undefined && p.position !== prev.position && hasTaskAssignee(prev) && !isTaskPic(prev, userId)) {
+          throw new PermissionError("Staf tidak dapat mengubah urutan kartu task yang PIC-nya bukan diri sendiri.");
         }
         if (p.description !== undefined && p.description !== prev.description) {
           if (!canStaffTouchTask(userId, prev)) {
-            throw new PermissionError("Tugas yang sudah memiliki PIC bersifat komentar saja bagi Staf. Gunakan kolom komentar untuk memberi masukan.");
+            throw new PermissionError("Task yang sudah memiliki PIC bersifat komentar saja bagi Staf. Gunakan kolom komentar untuk memberi masukan.");
           }
         }
       }
@@ -274,7 +342,7 @@ export function assertBoardOpAllowed({ role, userId, board, group, op, payload, 
 
     case "task.delete": {
       if (!canDeleteTask(role)) {
-        throw new PermissionError("Staf tidak dapat menghapus tugas. Hubungi Ketua Tim atau Pemilik untuk membatalkan tugas.");
+        throw new PermissionError("Staf tidak dapat menghapus task. Hubungi Ketua Tim atau Pemilik untuk membatalkan task.");
       }
       return;
     }
@@ -285,7 +353,7 @@ export function assertBoardOpAllowed({ role, userId, board, group, op, payload, 
       if (!prev) return;
       const nextStatus = payload.status ?? prev.status;
       if (!["todo", "in_progress", "done"].includes(nextStatus)) {
-        throw new Error("Status tugas tidak valid");
+        throw new Error("Status task tidak valid");
       }
       assertCanMoveTask(prev, nextStatus);
       if (nextStatus === "done") assertProofViaCompleteOp(prev.status);
@@ -302,17 +370,17 @@ export function assertBoardOpAllowed({ role, userId, board, group, op, payload, 
         const nextStatus = u.status ?? prev.status;
         if (nextStatus !== prev.status) {
           if (!["todo", "in_progress", "done"].includes(nextStatus)) {
-            throw new Error("Status tugas tidak valid");
+            throw new Error("Status task tidak valid");
           }
           assertCanMoveTask(prev, nextStatus);
           if (nextStatus === "done") assertProofViaCompleteOp(prev.status);
           continue;
         }
-        // Staff reordering inside a column must not drag-assign position changes onto assigned PIC cards.
-        if (role === "staff" && prev.assigneeId) {
+        // Staff reordering inside a column must not drag-assign position changes onto cards PIC'd by someone else.
+        if (role === "staff" && hasTaskAssignee(prev) && !isTaskPic(prev, userId)) {
           if (u.position !== undefined && u.position !== prev.position) {
             if (mainId && u.id === mainId) assertCanMoveTask(prev, nextStatus);
-            else throw new PermissionError("Staf tidak dapat mengubah posisi kartu tugas yang sudah memiliki PIC.");
+            else throw new PermissionError("Staf tidak dapat mengubah posisi kartu task yang PIC-nya bukan diri sendiri.");
           }
         }
       }
@@ -339,13 +407,30 @@ export function assertBoardOpAllowed({ role, userId, board, group, op, payload, 
       return;
     }
 
+    case "task.claim": {
+      assertNotViewer();
+      const prev = findTask(String(payload?.id || payload?.taskId || ""));
+      if (!prev) throw new Error("Task tidak ditemukan");
+      if (hasTaskAssignee(prev)) {
+        const names = Array.isArray(prev.assignees)
+          ? prev.assignees.map((a) => a?.name).filter(Boolean).join(", ")
+          : "";
+        const who = names || prev.assigneeName || "anggota lain";
+        throw new Error(`Task sudah diambil oleh ${who}.`);
+      }
+      if (prev.status === "done") {
+        throw new Error("Task yang sudah selesai tidak dapat diambil.");
+      }
+      return;
+    }
+
     case "comment.add": {
       // All group roles (including viewer) may write progress comments / feedback
       const clean = String(payload?.comment?.text ?? payload?.text ?? "").trim();
       if (!clean) throw new Error("Komentar tidak boleh kosong");
       if (clean.length > 1000) throw new Error("Komentar maksimal 1000 karakter");
       const taskId = String(payload?.taskId || "");
-      if (!findTask(taskId)) throw new Error("Tugas tidak ditemukan");
+      if (!findTask(taskId)) throw new Error("Task tidak ditemukan");
       return;
     }
 

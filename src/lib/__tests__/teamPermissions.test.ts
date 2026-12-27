@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Column, Task } from "@/types";
 import {
+  canClaimTask,
   canCreateTask,
   canDeleteTask,
   canDragTask,
@@ -13,6 +14,7 @@ import {
   canViewMainCode,
   roleLabelKey,
 } from "@/lib/permissions";
+import { assigneeFields } from "@/lib/assignees";
 import { hasActiveFilters, matchesFilter } from "@/lib/filters";
 import { applyBoardOpToState } from "@/lib/cloudBoardReducer";
 import { createBoardDragHandlers } from "@/dnd/boardDnd";
@@ -92,7 +94,7 @@ describe("role permissions (server matrix mirror)", () => {
     expect(canTransferOwnership("lead", "u1", "u2")).toBe(false);
   });
 
-  it("staff can only move tasks without a PIC (comment-only on assigned tasks) and respects Done approval", () => {
+  it("staff may move tasks without a PIC or where they are the PIC; other PIC'd tasks stay comment-only", () => {
     const mine = task("m", { assigneeId: "staff-1" });
     const unassigned = task("u", { assigneeId: null });
     const other = task("o", { assigneeId: "lead-1" });
@@ -102,11 +104,16 @@ describe("role permissions (server matrix mirror)", () => {
     expect(canDeleteTask("staff")).toBe(false);
     expect(canManageColumns("staff")).toBe(false);
 
-    // Assigned tasks (even own PIC) are comment-only for staff — cannot drag or move
-    expect(canDragTask("staff", "staff-1", mine)).toBe(false);
-    expect(canMoveTask("staff", "staff-1", mine, "in_progress", false)).toBe(false);
+    // v1.4.0: staff who IS the PIC can drag/move and complete their own task
+    expect(canDragTask("staff", "staff-1", mine)).toBe(true);
+    expect(canMoveTask("staff", "staff-1", mine, "in_progress", false)).toBe(true);
+    expect(canStaffMoveHere("staff", "staff-1", mine, "in_progress", false).ok).toBe(true);
+    expect(canMoveTask("staff", "staff-1", mine, "done", false)).toBe(true);
+
+    // Tasks PIC'd by someone else remain comment-only for staff
+    expect(canDragTask("staff", "staff-1", other)).toBe(false);
     expect(canMoveTask("staff", "staff-1", other, "in_progress", false)).toBe(false);
-    expect(canStaffMoveHere("staff", "staff-1", mine, "in_progress", false).reasonKey).toBe("permStaffCommentOnly");
+    expect(canStaffMoveHere("staff", "staff-1", other, "in_progress", false).reasonKey).toBe("permStaffCommentOnly");
 
     // Unassigned tasks can be moved by staff
     expect(canDragTask("staff", "staff-1", unassigned)).toBe(true);
@@ -116,12 +123,12 @@ describe("role permissions (server matrix mirror)", () => {
     expect(canMoveTask("staff", "staff-1", unassigned, "done", true)).toBe(false);
     expect(canStaffMoveHere("staff", "staff-1", unassigned, "done", true).reasonKey).toBe("permDoneApproval");
     expect(canMoveTask("staff", "staff-1", unassigned, "done", false)).toBe(true);
-    // Assigned tasks stay blocked by PIC rule regardless of requireDoneApproval
-    expect(canMoveTask("staff", "staff-1", mine, "done", false)).toBe(false);
+    // Done approval also blocks the PIC themself
+    expect(canMoveTask("staff", "staff-1", mine, "done", true)).toBe(false);
     expect(canMoveTask("lead", "lead-1", other, "done", true)).toBe(true);
 
-    // Fields: staff only edits description on tasks without a PIC; always can comment
-    expect(canEditTaskField("staff", "staff-1", mine, "description")).toBe(false);
+    // Fields: staff edits description on their own PIC tasks or unassigned ones; always can comment
+    expect(canEditTaskField("staff", "staff-1", mine, "description")).toBe(true);
     expect(canEditTaskField("staff", "staff-1", unassigned, "description")).toBe(true);
     expect(canEditTaskField("staff", "staff-1", other, "description")).toBe(false);
     expect(canEditTaskField("staff", "other-2", task("c", { createdById: "other-2", assigneeId: "lead-1" }), "description")).toBe(false);
@@ -129,7 +136,7 @@ describe("role permissions (server matrix mirror)", () => {
     expect(canEditTaskField("staff", "staff-1", mine, "priority")).toBe(false);
     expect(canEditTaskField("staff", "staff-1", mine, "assignee")).toBe(false);
     expect(canEditTaskField("staff", "staff-1", mine, "deadline")).toBe(false);
-    expect(canEditTaskField("staff", "staff-1", mine, "status")).toBe(false);
+    expect(canEditTaskField("staff", "staff-1", mine, "status")).toBe(true);
     expect(canEditTaskField("staff", "staff-1", unassigned, "status")).toBe(true);
     expect(canEditTaskField("staff", "staff-1", mine, "comment")).toBe(true);
     expect(canEditTaskField("staff", "staff-1", unassigned, "comment")).toBe(true);
@@ -227,5 +234,68 @@ describe("boardDnd permission gates", () => {
     } as unknown as DragEndEvent);
 
     expect(persistTaskChanges).not.toHaveBeenCalled();
+  });
+});
+
+describe("claim & multi-PIC rules", () => {
+  it("canClaimTask: only cloud non-viewer roles on unassigned, non-done tasks", () => {
+    const unassigned = task("t1");
+    const assigned = task("t2", { ...assigneeFields([{ id: "u1", name: "Budi", picture: null }]) });
+    const done = task("t3", { status: "done" });
+
+    expect(canClaimTask("staff", unassigned, true)).toBe(true);
+    expect(canClaimTask("owner", unassigned, true)).toBe(true);
+    expect(canClaimTask("lead", unassigned, true)).toBe(true);
+    expect(canClaimTask("viewer", unassigned, true)).toBe(false);
+    expect(canClaimTask("staff", assigned, true)).toBe(false);
+    expect(canClaimTask("staff", done, true)).toBe(false);
+    // Personal board has no claiming (not needed)
+    expect(canClaimTask(null, unassigned, false)).toBe(false);
+    expect(canClaimTask(null, unassigned, true)).toBe(false);
+  });
+
+  it("staff rules: PIC staff may manage their task; non-PIC staff stay comment-only (multi & legacy)", () => {
+    const multi = task("t1", {
+      ...assigneeFields([
+        { id: "u1", name: "Budi", picture: null },
+        { id: "u2", name: "Sinta", picture: null },
+      ]),
+    });
+    const legacy = task("t2", { assigneeId: "u1", assigneeName: "Budi" });
+    // v1.4.0: u1 is one of the PICs -> may drag/reorder and edit description
+    for (const t of [multi, legacy]) {
+      expect(canDragTask("staff", "u1", t)).toBe(true);
+      expect(canStaffMoveHere("staff", "u1", t, "in_progress", false).ok).toBe(true);
+      expect(canMoveTask("staff", "u1", t, "todo", false)).toBe(true);
+      expect(canEditTaskField("staff", "u1", t, "description")).toBe(true);
+      expect(canEditTaskField("staff", "u1", t, "title")).toBe(false);
+      expect(canEditTaskField("staff", "u1", t, "comment")).toBe(true);
+    }
+    // u3 is NOT a PIC -> comment-only on both
+    for (const t of [multi, legacy]) {
+      expect(canDragTask("staff", "u3", t)).toBe(false);
+      expect(canStaffMoveHere("staff", "u3", t, "in_progress", false).reasonKey).toBe("permStaffCommentOnly");
+      expect(canMoveTask("staff", "u3", t, "todo", false)).toBe(false);
+      expect(canEditTaskField("staff", "u3", t, "description")).toBe(false);
+      expect(canEditTaskField("staff", "u3", t, "title")).toBe(false);
+      expect(canEditTaskField("staff", "u3", t, "comment")).toBe(true);
+    }
+    // Still movable while no PIC at all
+    const free = task("t3");
+    expect(canDragTask("staff", "u1", free)).toBe(true);
+    expect(canStaffMoveHere("staff", "u1", free, "in_progress", false).ok).toBe(true);
+  });
+
+  it("filters match multi-PIC tasks for My Tasks and PIC filter", () => {
+    const multi = task("t1", {
+      ...assigneeFields([
+        { id: "u1", name: "Budi", picture: null },
+        { id: "u2", name: "Sinta", picture: null },
+      ]),
+    });
+    expect(matchesFilter(multi, { ...baseFilter, assigneeFilter: "me" }, new Date(), "u2")).toBe(true);
+    expect(matchesFilter(multi, { ...baseFilter, assigneeFilter: "me" }, new Date(), "u3")).toBe(false);
+    expect(matchesFilter(multi, { ...baseFilter, assigneeFilter: "u1" }, new Date(), undefined)).toBe(true);
+    expect(matchesFilter(multi, { ...baseFilter, search: "sinta" }, new Date(), undefined)).toBe(true);
   });
 });

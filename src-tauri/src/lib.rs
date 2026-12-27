@@ -34,6 +34,12 @@ pub fn run() {
             sql: include_str!("../migrations/004_completion_proof.sql"),
             kind: tauri_plugin_sql::MigrationKind::Up,
         },
+        tauri_plugin_sql::Migration {
+            version: 5,
+            description: "add_multi_pic_and_claim_fields",
+            sql: include_str!("../migrations/005_multi_pic_claim.sql"),
+            kind: tauri_plugin_sql::MigrationKind::Up,
+        },
     ];
 
     let data_dir_override = std::env::var("TASKFLOW_DATA_DIR").ok().filter(|s| !s.trim().is_empty());

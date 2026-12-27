@@ -6,6 +6,7 @@ export type BoardOpName =
   | "task.delete"
   | "task.move"
   | "task.complete"
+  | "task.claim"
   | "tasks.batchMove"
   | "tasks.rebalance"
   | "columns.update"

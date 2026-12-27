@@ -88,13 +88,13 @@ export async function ensureSeedData(): Promise<void> {
         {
           title: "Klik kartu untuk mengubah detail, prioritas, dan tenggat",
           description:
-            "Buka detail tugas untuk mengatur tenggat, prioritas, atau catatan. Tekan N untuk tugas baru.",
+            "Buka detail task untuk mengatur tenggat, prioritas, atau catatan. Tekan N untuk task baru.",
           status: "todo",
           priority: "medium",
           deadline: toLocal(tomorrow),
         },
         {
-          title: "Tekan Ctrl + K untuk mencari dan memfilter tugas",
+          title: "Tekan Ctrl + K untuk mencari dan memfilter task",
           description: "Filter berdasarkan prioritas, tenggat, atau kata kunci di judul dan catatan.",
           status: "todo",
           priority: "low",

@@ -72,7 +72,7 @@ export function GoogleLoginDialog() {
       <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto kanban-scroll" data-testid="google-login-dialog">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <Cloud className="h-4 w-4 text-blue-500" /> {t("auth.title")}
+            <Cloud className="h-4 w-4 text-[#0284c7] dark:text-[#38bdf8]" /> {t("auth.title")}
           </DialogTitle>
           <DialogDescription>{t("auth.subtitle")}</DialogDescription>
         </DialogHeader>
@@ -84,7 +84,7 @@ export function GoogleLoginDialog() {
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-semibold text-foreground truncate">{user.name}</p>
                 <p className="text-xs text-muted-foreground truncate">{user.email}</p>
-                <p className="text-[11px] text-emerald-600 dark:text-emerald-400 mt-0.5">{t("auth.signedInAs")} ✓</p>
+                <p className="text-[11px] text-[#0284c7] dark:text-[#38bdf8] mt-0.5">{t("auth.signedInAs")} ✓</p>
               </div>
               <Button
                 type="button"
@@ -157,7 +157,7 @@ export function GoogleLoginDialog() {
               <button
                 type="button"
                 onClick={() => setShowGuide((v) => !v)}
-                className="inline-flex items-center gap-1 text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-[#0284c7] dark:text-[#38bdf8] hover:underline cursor-pointer"
               >
                 <HelpCircle className="h-3 w-3" /> {t("auth.showGuide")}
               </button>
@@ -190,7 +190,7 @@ export function GoogleLoginDialog() {
                 </>
               ) : serverReachable ? (
                 <>
-                  <CheckCircle2 className="h-3 w-3 text-emerald-500" /> <span className="text-emerald-600 dark:text-emerald-400">{t("auth.connected")}</span>
+                  <CheckCircle2 className="h-3 w-3 text-[#0284c7] dark:text-[#38bdf8]" /> <span className="text-[#0284c7] dark:text-[#38bdf8]">{t("auth.connected")}</span>
                 </>
               ) : (
                 <>

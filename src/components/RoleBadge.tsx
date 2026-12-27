@@ -5,30 +5,29 @@ import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 
 /**
- * Role palette aligned with the official BMKG logo accent bars
- * (ocean blue #0033CC and leaf green #009900 on a white base),
- * plus amber/red signal accents for the Owner badge.
+ * Single-hue role palette based on the FishFlow logo ocean blue (#0284c7).
+ * Roles are distinguished by weight and the role label, keeping the UI calm.
  */
 const ROLE_STYLE: Record<
   GroupRole,
   { bar: string; badge: string; icon: typeof Crown }
 > = {
   owner: {
-    bar: "bg-[#d97706]",
+    bar: "bg-[#0284c7]",
     badge:
-      "border-[#d97706]/35 bg-[#fffbeb] text-[#92400e] dark:border-[#f59e0b]/40 dark:bg-[#f59e0b]/12 dark:text-[#fcd34d]",
+      "border-[#0284c7] bg-[#0284c7] text-white dark:border-[#38bdf8] dark:bg-[#0284c7] dark:text-white",
     icon: Crown,
   },
   lead: {
-    bar: "bg-[#0033cc]",
+    bar: "bg-[#38bdf8]",
     badge:
-      "border-[#0033cc]/30 bg-[#eff4ff] text-[#0033cc] dark:border-[#4d79ff]/40 dark:bg-[#0033cc]/20 dark:text-[#9db8ff]",
+      "border-[#38bdf8]/50 bg-[#e0f2fe] text-[#075985] dark:border-[#38bdf8]/40 dark:bg-[#0284c7]/18 dark:text-[#7dd3fc]",
     icon: ShieldCheck,
   },
   staff: {
-    bar: "bg-[#009900]",
+    bar: "bg-[#bae6fd]",
     badge:
-      "border-[#009900]/30 bg-[#effbf0] text-[#006b00] dark:border-[#22c55e]/35 dark:bg-[#009900]/18 dark:text-[#86efac]",
+      "border-[#bae6fd] bg-[#f0f9ff] text-[#0369a1] dark:border-[#0c4a6e] dark:bg-[#0284c7]/10 dark:text-[#bae6fd]",
     icon: UserCheck,
   },
   viewer: {

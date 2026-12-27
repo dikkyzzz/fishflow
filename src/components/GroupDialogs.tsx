@@ -191,7 +191,7 @@ export function JoinGroupDialog() {
   return (
     <Dialog open={open} onOpenChange={(v) => !busy && setOpen(v)}>
       <DialogContent className="max-w-md overflow-hidden p-0 gap-0" data-testid="join-group-dialog" data-from-link={joinFromLink ? "true" : "false"}>
-        <div className="bmkg-stripe h-1.5 w-full" aria-hidden="true" />
+        <div className="brand-stripe h-1.5 w-full" aria-hidden="true" />
         <div className="p-6 space-y-4">
           <DialogHeader>
             <DialogTitle>{t("group.joinTitle")}</DialogTitle>
@@ -199,7 +199,7 @@ export function JoinGroupDialog() {
           </DialogHeader>
           {joinFromLink && cleanCode && (
             <div
-              className="rounded-md border border-[#009900]/30 bg-[#effbf0] px-3 py-2 text-[11.5px] leading-snug text-[#006b00] dark:border-[#22c55e]/35 dark:bg-[#009900]/15 dark:text-[#86efac]"
+              className="rounded-md border border-[#0284c7]/30 bg-[#f0f9ff] px-3 py-2 text-[11.5px] leading-snug text-[#0369a1] dark:border-[#38bdf8]/35 dark:bg-[#0284c7]/15 dark:text-[#7dd3fc]"
               data-testid="join-link-banner"
             >
               {t("group.joinLinkBanner")}
@@ -253,12 +253,12 @@ export function JoinGroupDialog() {
             )}
 
             {!token && (
-              <div className="space-y-2 rounded-md border border-[#0033cc]/20 bg-[#f5f8ff] p-3 dark:border-[#4d79ff]/30 dark:bg-[#0033cc]/10">
+              <div className="space-y-2 rounded-md border border-[#0284c7]/20 bg-[#f0f9ff] p-3 dark:border-[#38bdf8]/30 dark:bg-[#0284c7]/10">
                 <p className="text-[11.5px] leading-snug text-muted-foreground">{t("group.loginFirstForInvite")}</p>
                 <Button
                   type="button"
                   variant="outline"
-                  className="w-full rounded-md border-[#0033cc]/40 bg-background font-semibold text-[#0033cc] hover:bg-[#eef4ff] dark:text-[#93c5fd]"
+                  className="w-full rounded-md border-[#0284c7]/40 bg-background font-semibold text-[#0284c7] hover:bg-[#f0f9ff] dark:text-[#7dd3fc]"
                   onClick={() => {
                     useGroupStore.setState({ joinCodePrefill: cleanCode, joinGroupOpen: true });
                     setAuthDialogOpen(true);
@@ -367,7 +367,7 @@ export function GroupManageDialog() {
         <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto kanban-scroll" data-testid="group-manage-dialog">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <Users className="h-4 w-4 text-blue-500" /> {group.name}
+              <Users className="h-4 w-4 text-[#0284c7] dark:text-[#38bdf8]" /> {group.name}
             </DialogTitle>
             <DialogDescription className="flex flex-wrap items-center gap-2">
               <span>
@@ -405,7 +405,7 @@ export function GroupManageDialog() {
                       aria-label={t("group.copyCode")}
                       title={t("group.copyCode")}
                     >
-                      {copiedKind === "main" ? <Check className="h-4 w-4 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
+                      {copiedKind === "main" ? <Check className="h-4 w-4 text-[#0284c7] dark:text-[#38bdf8]" /> : <Copy className="h-3.5 w-3.5" />}
                     </Button>
                   </div>
                 </div>
@@ -471,7 +471,7 @@ export function GroupManageDialog() {
                       aria-label={t("group.copyCode")}
                       title={t("group.copyCode")}
                     >
-                      {copiedKind === "viewer" ? <Check className="h-4 w-4 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
+                      {copiedKind === "viewer" ? <Check className="h-4 w-4 text-[#0284c7] dark:text-[#38bdf8]" /> : <Copy className="h-3.5 w-3.5" />}
                     </Button>
                   </div>
                 </div>
@@ -628,7 +628,7 @@ export function GroupManageDialog() {
                           title={t("group.transferOwnership")}
                           aria-label={`${t("group.transferOwnership")} ${m.name}`}
                           data-testid={`transfer-owner-${m.id}`}
-                          className="rounded-md p-1 text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-500/10 cursor-pointer"
+                          className="rounded-md p-1 text-[#0284c7] hover:bg-[#f0f9ff] dark:text-[#38bdf8] dark:hover:bg-[#0284c7]/10 cursor-pointer"
                         >
                           <Crown className="h-3.5 w-3.5" />
                         </button>

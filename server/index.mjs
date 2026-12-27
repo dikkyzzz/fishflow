@@ -11,9 +11,11 @@ import {
   canManageGroupWorkflow,
   canSetMemberRole,
   canViewMainCode,
+  hasTaskAssignee,
   isProofRequired,
   normalizeRole,
   roleLabelId,
+  taskAssigneeIds,
   validateCompletionPayload,
 } from "./permissions.mjs";
 
@@ -315,13 +317,33 @@ export function createTaskFlowServer(options = {}) {
 
   function clearAssigneeForDepartedMember(groupId, departedUserId) {
     const board = getBoardState(groupId);
-    const hasAssigned = board.tasks.some((t) => t.assigneeId === departedUserId);
+    const hasAssigned = board.tasks.some((t) => taskAssigneeIds(t).includes(departedUserId));
     if (!hasAssigned) return;
-    const nextTasks = board.tasks.map((t) =>
-      t.assigneeId === departedUserId
-        ? { ...t, assigneeId: null, assigneeName: null, assigneePicture: null, updatedAt: nowIso() }
-        : t,
-    );
+    const nextTasks = board.tasks.map((t) => {
+      const ids = taskAssigneeIds(t);
+      if (!ids.includes(departedUserId)) return t;
+      const remainingIds = ids.filter((id) => id !== departedUserId);
+      const remaining = remainingIds.map((id) => {
+        const u = getUserBrief(id);
+        return { id, name: u?.name || id, picture: u?.picture || "" };
+      });
+      const first = remaining[0] || null;
+      const next = {
+        ...t,
+        assignees: remaining,
+        assigneeIds: remaining.map((a) => a.id),
+        assigneeId: first?.id ?? null,
+        assigneeName: first?.name ?? null,
+        assigneePicture: first?.picture ?? null,
+        updatedAt: nowIso(),
+      };
+      if (next.claimedById === departedUserId || remaining.length === 0) {
+        next.claimedById = null;
+        next.claimedByName = null;
+        next.claimedAt = null;
+      }
+      return next;
+    });
     setBoardState(groupId, board.columns, nextTasks, board.revision + 1);
     broadcastToGroup(groupId, {
       type: "board-snapshot",
@@ -414,14 +436,44 @@ export function createTaskFlowServer(options = {}) {
     const nextRev = board.revision + 1;
 
     const touchTask = (t) => ({ ...t, updatedAt: nowIso() });
-    const resolveAssignee = (assigneeId) => {
-      if (!assigneeId) return { assigneeId: null, assigneeName: null, assigneePicture: null };
-      const u = getUserBrief(String(assigneeId));
-      if (!u || !isMemberId(groupId, u.id)) {
-        throw new PermissionError("Penanggung jawab (PIC) harus merupakan anggota grup ini.");
+    const rawAssigneeIds = (obj) => {
+      let ids = [];
+      if (Array.isArray(obj?.assignees)) {
+        ids = obj.assignees.map((a) => (typeof a === "string" ? a : a?.id));
+      } else if (Array.isArray(obj?.assigneeIds)) {
+        ids = obj.assigneeIds;
+      } else if (obj?.assigneeId) {
+        ids = [obj.assigneeId];
       }
-      return { assigneeId: u.id, assigneeName: u.name, assigneePicture: u.picture || "" };
+      const unique = [];
+      for (const id of ids) {
+        if (typeof id === "string" && id && !unique.includes(id)) unique.push(id);
+      }
+      return unique;
     };
+    const resolveAssignees = (ids) => {
+      const assignees = [];
+      for (const id of ids || []) {
+        const u = getUserBrief(String(id));
+        if (!u || !isMemberId(groupId, u.id)) {
+          throw new PermissionError("Penanggung jawab (PIC) harus merupakan anggota grup ini.");
+        }
+        assignees.push({ id: u.id, name: u.name, picture: u.picture || "" });
+      }
+      const first = assignees[0] || null;
+      return {
+        assignees,
+        assigneeIds: assignees.map((a) => a.id),
+        assigneeId: first?.id ?? null,
+        assigneeName: first?.name ?? null,
+        assigneePicture: first?.picture ?? null,
+      };
+    };
+    const hasAssignmentKeys = (obj) =>
+      Boolean(obj) &&
+      (Object.prototype.hasOwnProperty.call(obj, "assignees") ||
+        Object.prototype.hasOwnProperty.call(obj, "assigneeIds") ||
+        Object.prototype.hasOwnProperty.call(obj, "assigneeId"));
     const normalizeComments = (raw) => {
       if (!Array.isArray(raw)) return [];
       return raw.slice(-200).map((c) => {
@@ -439,14 +491,25 @@ export function createTaskFlowServer(options = {}) {
     };
     const normalizeIncomingTask = (t, actor) => {
       const now = nowIso();
-      const assignee = t.assigneeId && isMemberId(groupId, t.assigneeId) ? resolveAssignee(t.assigneeId) : {
-        assigneeId: null,
-        assigneeName: null,
-        assigneePicture: null,
+      const assignees = rawAssigneeIds(t)
+        .filter((id) => isMemberId(groupId, id))
+        .map((id) => {
+          const u = getUserBrief(id);
+          return { id, name: u?.name || id, picture: u?.picture || "" };
+        });
+      const first = assignees[0] || null;
+      const assignee = {
+        assignees,
+        assigneeIds: assignees.map((a) => a.id),
+        assigneeId: first?.id ?? null,
+        assigneeName: first?.name ?? null,
+        assigneePicture: first?.picture ?? null,
       };
+      const claimedById = t.claimedById && isMemberId(groupId, t.claimedById) ? String(t.claimedById) : null;
+      const claimer = claimedById ? getUserBrief(claimedById) : null;
       return {
         id: String(t.id),
-        title: String(t.title || "Tugas").slice(0, 300),
+        title: String(t.title || "Task").slice(0, 300),
         description: String(t.description ?? "").slice(0, 20_000),
         status: ["todo", "in_progress", "done"].includes(t.status) ? t.status : "todo",
         priority: ["low", "medium", "high"].includes(t.priority) ? t.priority : "medium",
@@ -456,6 +519,9 @@ export function createTaskFlowServer(options = {}) {
         updatedAt: now,
         completedAt: t.status === "done" ? t.completedAt || now : null,
         ...assignee,
+        claimedById: assignees.length > 0 && claimedById ? claimedById : null,
+        claimedByName: assignees.length > 0 && claimedById ? claimer?.name || String(t.claimedByName || "") : null,
+        claimedAt: assignees.length > 0 && claimedById ? String(t.claimedAt || now) : null,
         createdById: isMemberId(groupId, t.createdById) ? t.createdById : actor.id,
         comments: normalizeComments(t.comments),
         completionProof:
@@ -482,12 +548,12 @@ export function createTaskFlowServer(options = {}) {
     switch (op) {
       case "task.create": {
         const t = payload.task;
-        if (!t || !t.id || !t.title) throw new Error("Data tugas tidak lengkap");
+        if (!t || !t.id || !t.title) throw new Error("Data task tidak lengkap");
         if (tasks.some((x) => x.id === t.id)) {
           return { state: { columns, tasks, revision: board.revision }, noop: true };
         }
         const now = nowIso();
-        const assignee = resolveAssignee(t.assigneeId);
+        const assignee = resolveAssignees(rawAssigneeIds(t));
         const cleanTask = {
           id: String(t.id),
           title: String(t.title).trim().slice(0, 300),
@@ -500,13 +566,17 @@ export function createTaskFlowServer(options = {}) {
           updatedAt: now,
           completedAt: t.status === "done" ? now : null,
           ...assignee,
+          claimedById: null,
+          claimedByName: null,
+          claimedAt: null,
           createdById: user.id,
           comments: [],
           completionProof: null,
         };
         tasks = [...tasks, cleanTask];
         effectivePayload = { task: cleanTask };
-        summary = `Menambahkan tugas "${cleanTask.title}"${cleanTask.assigneeName ? ` untuk ${cleanTask.assigneeName}` : ""}`;
+        const assigneeLabel = assignee.assignees.map((a) => a.name).join(", ");
+        summary = `Menambahkan task "${cleanTask.title}"${assigneeLabel ? ` untuk ${assigneeLabel}` : ""}`;
         entityId = cleanTask.id;
         break;
       }
@@ -523,6 +593,8 @@ export function createTaskFlowServer(options = {}) {
           "deadline",
           "position",
           "completedAt",
+          "assignees",
+          "assigneeIds",
           "assigneeId",
         ];
         const safePatch = {};
@@ -537,8 +609,20 @@ export function createTaskFlowServer(options = {}) {
         if (safePatch.status !== undefined && !["todo", "in_progress", "done"].includes(safePatch.status)) {
           delete safePatch.status;
         }
-        if (Object.prototype.hasOwnProperty.call(safePatch, "assigneeId")) {
-          Object.assign(safePatch, resolveAssignee(safePatch.assigneeId));
+        const prevAssigneeIds = taskAssigneeIds(prev);
+        const assignmentChanging = hasAssignmentKeys(p);
+        if (assignmentChanging) {
+          const resolved = resolveAssignees(rawAssigneeIds(p));
+          // Drop raw client assignment keys, then store only validated server-resolved fields.
+          delete safePatch.assignees;
+          delete safePatch.assigneeIds;
+          delete safePatch.assigneeId;
+          Object.assign(safePatch, resolved);
+          if (resolved.assignees.length === 0) {
+            safePatch.claimedById = null;
+            safePatch.claimedByName = null;
+            safePatch.claimedAt = null;
+          }
         }
         if (safePatch.status !== undefined && safePatch.status !== prev.status && safePatch.completedAt === undefined) {
           safePatch.completedAt = safePatch.status === "done" ? nowIso() : null;
@@ -553,13 +637,19 @@ export function createTaskFlowServer(options = {}) {
         if (safePatch.deadline !== undefined && safePatch.deadline !== prev.deadline) {
           changes.push(safePatch.deadline ? `tenggat → ${safePatch.deadline}` : "menghapus tenggat");
         }
-        if (safePatch.assigneeId !== undefined && (safePatch.assigneeId || null) !== (prev.assigneeId || null)) {
-          changes.push(updated.assigneeName ? `PIC → ${updated.assigneeName}` : "PIC dikosongkan");
+        if (assignmentChanging) {
+          const nextIds = taskAssigneeIds(updated);
+          const idsChanged =
+            nextIds.length !== prevAssigneeIds.length || nextIds.some((id) => !prevAssigneeIds.includes(id));
+          if (idsChanged) {
+            const names = (updated.assignees || []).map((a) => a.name).filter(Boolean);
+            changes.push(names.length ? `PIC → ${names.join(", ")}` : "PIC dikosongkan");
+          }
         }
         if (safePatch.description !== undefined && safePatch.description !== prev.description) changes.push("catatan diperbarui");
         summary = changes.length
-          ? `Mengubah tugas "${updated.title}" (${changes.join(", ")})`
-          : `Memperbarui tugas "${updated.title}"`;
+          ? `Mengubah task "${updated.title}" (${changes.join(", ")})`
+          : `Memperbarui task "${updated.title}"`;
         entityId = updated.id;
         break;
       }
@@ -646,11 +736,38 @@ export function createTaskFlowServer(options = {}) {
         break;
       }
 
+      case "task.claim": {
+        const idx = tasks.findIndex((x) => x.id === payload.id);
+        if (idx === -1) throw new Error("Task tidak ditemukan");
+        const prev = tasks[idx];
+        if (hasTaskAssignee(prev)) {
+          const who = (prev.assignees || []).map((a) => a.name).filter(Boolean).join(", ") || prev.assigneeName || "anggota lain";
+          throw new Error(`Task sudah diambil oleh ${who}.`);
+        }
+        const now = nowIso();
+        const assignees = [{ id: user.id, name: user.name, picture: user.picture || "" }];
+        const claimPatch = {
+          assignees,
+          assigneeIds: [user.id],
+          assigneeId: user.id,
+          assigneeName: user.name,
+          assigneePicture: user.picture || "",
+          claimedById: user.id,
+          claimedByName: user.name,
+          claimedAt: now,
+        };
+        const updated = touchTask({ ...prev, ...claimPatch });
+        tasks = tasks.map((t, i) => (i === idx ? updated : t));
+        effectivePayload = { id: prev.id, ...claimPatch };
+        summary = `Mengambil task "${prev.title}"`;
+        entityId = prev.id;
+        break;
+      }
       case "task.delete": {
         const target = tasks.find((t) => t.id === payload.id);
         tasks = tasks.filter((t) => t.id !== payload.id);
         db.prepare("DELETE FROM proof_files WHERE group_id = ? AND task_id = ?").run(groupId, String(payload.id));
-        summary = `Menghapus tugas "${target?.title || payload.id}"`;
+        summary = `Menghapus task "${target?.title || payload.id}"`;
         entityId = payload.id;
         break;
       }
@@ -699,14 +816,14 @@ export function createTaskFlowServer(options = {}) {
             summary = `Mengurutkan ulang posisi "${after.title}"`;
           }
         } else {
-          summary = `Memperbarui posisi ${updates.length} tugas`;
+          summary = `Memperbarui posisi ${updates.length} task`;
         }
         break;
       }
       case "tasks.rebalance": {
         const updates = new Map((payload.updates || []).map((u) => [u.id, u.position]));
         tasks = tasks.map((t) => (updates.has(t.id) ? touchTask({ ...t, position: updates.get(t.id) }) : t));
-        summary = `Menyesuaikan urutan posisi tugas`;
+        summary = `Menyesuaikan urutan posisi task`;
         break;
       }
       case "columns.update": {
@@ -742,7 +859,7 @@ export function createTaskFlowServer(options = {}) {
         }
         columns = [...colMap.values()];
         effectivePayload = { columns, tasks };
-        summary = `Menggabungkan ${addedCount} tugas ke dalam papan grup`;
+        summary = `Menggabungkan ${addedCount} task ke dalam papan grup`;
         break;
       }
       case "board.snapshot": {
@@ -752,7 +869,7 @@ export function createTaskFlowServer(options = {}) {
           .filter((c) => c && ["todo", "in_progress", "done"].includes(c.id))
           .map((c, i) => ({ id: c.id, title: String(c.title || c.id), position: String(c.position || `a${i}`) }));
         effectivePayload = { columns, tasks };
-        summary = `Menyinkronkan ulang isi papan (${tasks.length} tugas)`;
+        summary = `Menyinkronkan ulang isi papan (${tasks.length} task)`;
         break;
       }
       case "comment.add": {
@@ -781,7 +898,7 @@ export function createTaskFlowServer(options = {}) {
         };
         tasks = tasks.map((t, i) => (i === idx ? updated : t));
         effectivePayload = { taskId: prev.id, comment };
-        summary = `Menulis komentar di tugas "${prev.title}": "${cleanText.slice(0, 60)}${cleanText.length > 60 ? "…" : ""}"`;
+        summary = `Menulis komentar di task "${prev.title}": "${cleanText.slice(0, 60)}${cleanText.length > 60 ? "…" : ""}"`;
         entityId = prev.id;
         break;
       }
@@ -796,7 +913,7 @@ export function createTaskFlowServer(options = {}) {
         }
         const updated = touchTask({ ...prev, comments: nextComments });
         tasks = tasks.map((t, i) => (i === idx ? updated : t));
-        summary = `Menghapus komentar di tugas "${prev.title}"`;
+        summary = `Menghapus komentar di task "${prev.title}"`;
         entityId = prev.id;
         break;
       }
@@ -945,7 +1062,7 @@ export function createTaskFlowServer(options = {}) {
 
       // Public endpoints
       if (method === "GET" && pathname === "/health") {
-        return sendHttp(res, 200, { ok: true, service: "fishflow-cloud", version: "1.3.0", time: nowIso() });
+        return sendHttp(res, 200, { ok: true, service: "fishflow-cloud", version: "1.4.0", time: nowIso() });
       }
       if (method === "GET" && pathname === "/config") {
         return sendHttp(res, 200, {
@@ -1253,8 +1370,8 @@ export function createTaskFlowServer(options = {}) {
               user,
               "group.workflow_updated",
               body.requireDoneApproval
-                ? "Mengaktifkan persetujuan Ketua Tim untuk memindahkan tugas ke Selesai"
-                : "Menonaktifkan persetujuan Ketua Tim untuk memindahkan tugas ke Selesai",
+                ? "Mengaktifkan persetujuan Ketua Tim untuk memindahkan task ke Selesai"
+                : "Menonaktifkan persetujuan Ketua Tim untuk memindahkan task ke Selesai",
             );
           }
           if (typeof body.requireDoneProof === "boolean") {
@@ -1265,8 +1382,8 @@ export function createTaskFlowServer(options = {}) {
               user,
               "group.workflow_updated",
               body.requireDoneProof
-                ? "Mengaktifkan kewajiban bukti (file/link) dan komentar saat menyelesaikan tugas"
-                : "Menonaktifkan kewajiban lampiran bukti (komentar tetap wajib saat menyelesaikan tugas)",
+                ? "Mengaktifkan kewajiban bukti (file/link) dan komentar saat menyelesaikan task"
+                : "Menonaktifkan kewajiban lampiran bukti (komentar tetap wajib saat menyelesaikan task)",
             );
           }
           broadcastGroupMeta(groupId);

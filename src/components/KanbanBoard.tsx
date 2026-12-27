@@ -23,6 +23,7 @@ import {
   canStaffMoveHere,
 } from "@/lib/permissions";
 import { createBoardDragHandlers } from "@/dnd/boardDnd";
+import { hasTaskAssignee } from "@/lib/assignees";
 import { useKanbanSensors } from "@/dnd/sensors";
 import { TaskColumn } from "@/components/TaskColumn";
 import { TaskCardVisual } from "@/components/TaskCard";
@@ -153,7 +154,7 @@ export function KanbanBoard({
           if (role === "viewer") return { ok: false, message: translate("perm.noCreate") };
           return {
             ok: false,
-            message: task.assigneeId ? translate("perm.permStaffCommentOnly") : translate("perm.permStaffPicOnly"),
+            message: hasTaskAssignee(task) ? translate("perm.permStaffCommentOnly") : translate("perm.permStaffPicOnly"),
           };
         },
         authorizeTaskMove: (task, targetStatus) => {
@@ -274,7 +275,7 @@ export function KanbanBoard({
     if (isCloud && (!canCreate || !canStaffMoveHere(myRole, user?.id, original, original.status, requireApproval).ok)) {
       toast.error(
         canCreate
-          ? original.assigneeId
+          ? hasTaskAssignee(original)
             ? translate("perm.permStaffCommentOnly")
             : translate("perm.permStaffPicOnly")
           : translate("perm.noCreate"),
@@ -402,7 +403,7 @@ export function KanbanBoard({
         ) : activeKind === "column" && activeColumnObj ? (
           <div className="w-64 rounded-xl border border-ring/40 bg-column px-4 py-3 shadow-xl opacity-95">
             <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
-              <span className="h-2.5 w-2.5 rounded-full bg-blue-500" />
+              <span className="h-2.5 w-2.5 rounded-full bg-[#0284c7] dark:bg-[#38bdf8]" />
               {displayColumnTitle(activeColumnObj, getRuntimeLanguage())}
             </div>
           </div>

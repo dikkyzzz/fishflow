@@ -250,12 +250,12 @@ export function CompleteTaskDialog() {
         className="flex max-h-[94vh] max-w-lg flex-col gap-0 overflow-hidden rounded-md p-0"
         data-testid="complete-task-dialog"
       >
-        {/* Fixed header with BMKG blue/green signature strip */}
+        {/* Fixed header with a single logo-blue accent line */}
         <div className="shrink-0 px-5 pt-0 pb-3">
-          <div className="bmkg-stripe -mx-5 mb-3 h-[4px] w-[calc(100%+2.5rem)]" aria-hidden="true" />
+          <div className="brand-stripe -mx-5 mb-3 h-[4px] w-[calc(100%+2.5rem)]" aria-hidden="true" />
           <DialogHeader className="space-y-1.5 text-left">
             <DialogTitle className="flex items-center gap-2 pr-7 text-base">
-              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-[#009900]/12 text-[#009900] dark:bg-[#009900]/20 dark:text-[#22c55e]">
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-[#0284c7]/12 text-[#0284c7] dark:bg-[#0284c7]/20 dark:text-[#38bdf8]">
                 <ShieldCheck className="h-4 w-4" />
               </span>
               {isUpdatingExisting ? t("proof.updateTitle") : t("proof.dialogTitle")}
@@ -282,7 +282,7 @@ export function CompleteTaskDialog() {
           </div>
 
           {isUpdatingExisting && task.completionProof && (
-            <div className="rounded-md border border-[#0033cc]/20 bg-[#0033cc]/5 px-3 py-2 text-[11px] text-muted-foreground dark:bg-[#0033cc]/10">
+            <div className="rounded-md border border-[#0284c7]/20 bg-[#0284c7]/5 px-3 py-2 text-[11px] text-muted-foreground dark:bg-[#0284c7]/10">
               {t("proof.previousProofNote")}
             </div>
           )}
@@ -301,7 +301,7 @@ export function CompleteTaskDialog() {
                 className={cn(
                   "inline-flex items-center gap-1 rounded-md px-2 py-0.5 border",
                   attachmentReady
-                    ? "border-[#009900]/35 bg-[#009900]/10 text-[#007700] dark:text-[#4ade80]"
+                    ? "border-[#0284c7]/35 bg-[#0284c7]/10 text-[#0369a1] dark:text-[#7dd3fc]"
                     : "border-border bg-muted/50 text-muted-foreground",
                 )}
                 data-testid="proof-attachment-status"
@@ -313,7 +313,7 @@ export function CompleteTaskDialog() {
                 className={cn(
                   "inline-flex items-center gap-1 rounded-md px-2 py-0.5 border",
                   commentReady
-                    ? "border-[#009900]/35 bg-[#009900]/10 text-[#007700] dark:text-[#4ade80]"
+                    ? "border-[#0284c7]/35 bg-[#0284c7]/10 text-[#0369a1] dark:text-[#7dd3fc]"
                     : "border-border bg-muted/50 text-muted-foreground",
                 )}
                 data-testid="proof-comment-status"
@@ -326,7 +326,7 @@ export function CompleteTaskDialog() {
             {/* Link proof */}
             <div className="space-y-1.5">
               <Label htmlFor="completion-link-input" className="text-xs font-semibold flex items-center gap-1.5">
-                <Link2 className="h-3.5 w-3.5 text-[#0033cc] dark:text-[#4d79ff]" />
+                <Link2 className="h-3.5 w-3.5 text-[#0284c7] dark:text-[#38bdf8]" />
                 {t("proof.linkLabel")}
               </Label>
               <div className="flex gap-1.5">
@@ -365,7 +365,7 @@ export function CompleteTaskDialog() {
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <Label className="text-xs font-semibold flex items-center gap-1.5">
-                  <FileText className="h-3.5 w-3.5 text-[#009900]" />
+                  <FileText className="h-3.5 w-3.5 text-[#0284c7]" />
                   {t("proof.fileLabel")}
                 </Label>
                 <span className="text-[10px] text-muted-foreground">
@@ -390,8 +390,8 @@ export function CompleteTaskDialog() {
                 className={cn(
                   "flex flex-wrap items-center justify-between gap-2 rounded-md border border-dashed px-3 py-2.5 transition-colors",
                   dragOverFiles
-                    ? "border-[#009900] bg-[#009900]/10"
-                    : "border-[#0033cc]/35 bg-muted/25 dark:border-[#4d79ff]/35",
+                    ? "border-[#0284c7] bg-[#0284c7]/10"
+                    : "border-[#0284c7]/35 bg-muted/25 dark:border-[#38bdf8]/35",
                 )}
                 onDragOver={(e) => {
                   if (e.dataTransfer?.types?.includes("Files")) {
@@ -415,7 +415,7 @@ export function CompleteTaskDialog() {
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="h-8 border-[#0033cc]/40 text-[#0033cc] hover:bg-[#0033cc]/5 dark:text-[#6b94ff]"
+                  className="h-8 border-[#0284c7]/40 text-[#0284c7] hover:bg-[#0284c7]/5 dark:text-[#38bdf8]"
                   onClick={() => fileInputRef.current?.click()}
                   disabled={picking || submitting || files.length >= MAX_PROOF_FILES}
                   data-testid="proof-pick-file-btn"
@@ -438,7 +438,7 @@ export function CompleteTaskDialog() {
                       data-testid="proof-file-item"
                     >
                       <div className="flex min-w-0 items-center gap-2">
-                        <FileCheck2 className="h-3.5 w-3.5 shrink-0 text-[#009900]" />
+                        <FileCheck2 className="h-3.5 w-3.5 shrink-0 text-[#0284c7]" />
                         <span className="truncate text-xs font-medium text-foreground" title={f.name}>
                           {f.name}
                         </span>
@@ -507,7 +507,7 @@ export function CompleteTaskDialog() {
           {permissionCheck.ok && (
             <Button
               type="button"
-              className="bg-[#009900] text-white hover:bg-[#008000] dark:bg-[#16a34a] dark:hover:bg-[#15803d]"
+              className="bg-[#0284c7] text-white hover:bg-[#0369a1] dark:bg-[#0284c7] dark:hover:bg-[#0369a1]"
               onClick={() => void handleSubmit()}
               disabled={submitting}
               data-testid="proof-submit-btn"
@@ -576,13 +576,13 @@ export function CompletionProofCard({
 
   return (
     <div
-      className="mt-3 overflow-hidden rounded-md border border-[#009900]/30 bg-[#effbf0]/70 dark:border-[#22c55e]/30 dark:bg-[#009900]/10"
+      className="mt-3 overflow-hidden rounded-md border border-[#0284c7]/30 bg-[#f0f9ff]/70 dark:border-[#38bdf8]/30 dark:bg-[#0284c7]/10"
       data-testid="completion-proof-card"
     >
-      <div className="bmkg-stripe h-[3px] w-full" aria-hidden="true" />
+      <div className="brand-stripe h-[3px] w-full" aria-hidden="true" />
       <div className="p-2.5 space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#006b00] dark:text-[#86efac]">
+          <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0369a1] dark:text-[#7dd3fc]">
             <ShieldCheck className="h-3.5 w-3.5" />
             {t("proof.cardTitle")}
           </p>
@@ -606,7 +606,7 @@ export function CompletionProofCard({
           <button
             type="button"
             onClick={() => void openCompletionLink(proof.url!).catch((e) => toast.error(String(e?.message || e)))}
-            className="flex w-full items-center gap-1.5 rounded border border-[#0033cc]/25 bg-background/80 px-2 py-1.5 text-left text-[11px] font-medium text-[#0033cc] hover:bg-[#0033cc]/10 dark:border-[#4d79ff]/40 dark:text-[#8ab0ff]"
+            className="flex w-full items-center gap-1.5 rounded border border-[#0284c7]/25 bg-background/80 px-2 py-1.5 text-left text-[11px] font-medium text-[#0284c7] hover:bg-[#0284c7]/10 dark:border-[#38bdf8]/40 dark:text-[#7dd3fc]"
             title={proof.url}
             data-testid="proof-card-link"
           >
@@ -625,7 +625,7 @@ export function CompletionProofCard({
                 data-testid="proof-card-file"
               >
                 <div className="flex min-w-0 items-center gap-1.5">
-                  <FileText className="h-3.5 w-3.5 shrink-0 text-[#0033cc] dark:text-[#6b94ff]" />
+                  <FileText className="h-3.5 w-3.5 shrink-0 text-[#0284c7] dark:text-[#38bdf8]" />
                   <span className="truncate text-[11px] font-medium text-foreground" title={f.name}>
                     {f.name}
                   </span>

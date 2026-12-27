@@ -25,9 +25,15 @@ import { computeInsertionPosition, reorderColumns, sortByPosition } from "@/lib/
 import { useSettingsStore } from "@/stores/settingsStore";
 import { createId } from "@/lib/utils";
 import { columnLabelById, t } from "@/i18n";
-import { isCloudBoardActive, sendCloudBoardOp, sendCloudBoardOpSync } from "@/cloud/syncBridge";
+import {
+  getCloudBoardMode,
+  isCloudBoardActive,
+  sendCloudBoardOp,
+  sendCloudBoardOpSync,
+} from "@/cloud/syncBridge";
 import { describeCompletionProof, normalizeProofUrl, validateCompletionDraft } from "@/lib/completionProof";
 import { findSessionMember, getSessionUser } from "@/lib/sessionContext";
+import { assigneeFields, getTaskAssignees, normalizeTaskAssignees } from "@/lib/assignees";
 
 
 interface TaskStoreState {
@@ -56,6 +62,8 @@ interface TaskStoreState {
   ) => Promise<{ ok: boolean; error?: string }>;
   addComment: (taskId: string, text: string) => Promise<boolean>;
   deleteComment: (taskId: string, commentId: string) => Promise<void>;
+  /** Claim an unassigned cloud task atomically; first claimant wins and proof metadata is visible. */
+  claimTask: (id: string) => Promise<{ ok: boolean; error?: string }>;
   deleteTask: (id: string) => Promise<Task | null>;
   restoreTask: (task: Task) => Promise<void>;
 
@@ -94,16 +102,26 @@ function getLocalActorName(): string {
   return t("group.you");
 }
 
-function resolveAssigneeFields(assigneeId: string | null | undefined): Pick<Task, "assigneeId" | "assigneeName" | "assigneePicture"> {
-  if (!assigneeId) return { assigneeId: null, assigneeName: null, assigneePicture: null };
-  const member = findSessionMember(assigneeId);
+function resolveAssignees(
+  assigneeIds: string[] | null | undefined,
+): Pick<Task, "assignees" | "assigneeIds" | "assigneeId" | "assigneeName" | "assigneePicture"> {
+  const ids = (assigneeIds || []).filter((id): id is string => typeof id === "string" && id.length > 0);
+  if (ids.length === 0) return assigneeFields([]);
   const user = getSessionUser();
-  const fallbackName = user?.id === assigneeId ? user.name : undefined;
-  return {
-    assigneeId,
-    assigneeName: member?.name ?? fallbackName ?? null,
-    assigneePicture: member?.picture ?? (user?.id === assigneeId ? user.picture : null) ?? null,
-  };
+  const list = ids.map((id) => {
+    const member = findSessionMember(id);
+    const fallbackName = user?.id === id ? user.name : id;
+    return {
+      id,
+      name: member?.name ?? fallbackName,
+      picture: member?.picture ?? (user?.id === id ? user.picture : null) ?? null,
+    };
+  });
+  return assigneeFields(normalizeTaskAssignees({ assignees: list }));
+}
+
+function sameIds(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((x, i) => x === b[i]);
 }
 
 export const useTaskStore = create<TaskStoreState>((set, get) => {
@@ -184,7 +202,13 @@ export const useTaskStore = create<TaskStoreState>((set, get) => {
     }
 
     const now = new Date().toISOString();
-    const assignee = resolveAssigneeFields(input.assigneeId);
+    const requestedAssigneeIds =
+      input.assigneeIds !== undefined
+        ? input.assigneeIds
+        : input.assigneeId
+          ? [input.assigneeId]
+          : [];
+    const assignee = resolveAssignees(requestedAssigneeIds);
     const task: Task = {
       id: createId(),
       title,
@@ -197,6 +221,9 @@ export const useTaskStore = create<TaskStoreState>((set, get) => {
       updatedAt: now,
       completedAt: null,
       ...assignee,
+      claimedById: null,
+      claimedByName: null,
+      claimedAt: null,
       createdById: getSessionUser()?.id ?? null,
       comments: [],
     };
@@ -242,8 +269,19 @@ export const useTaskStore = create<TaskStoreState>((set, get) => {
     if (input.description !== undefined) updated.description = input.description.trim();
     if (input.priority !== undefined) updated.priority = input.priority;
     if (input.deadline !== undefined) updated.deadline = input.deadline;
-    if (input.assigneeId !== undefined) {
-      Object.assign(updated, resolveAssigneeFields(input.assigneeId));
+    const nextAssigneeFields =
+      input.assigneeIds !== undefined
+        ? resolveAssignees(input.assigneeIds)
+        : input.assigneeId !== undefined
+          ? resolveAssignees(input.assigneeId ? [input.assigneeId] : [])
+          : null;
+    if (nextAssigneeFields) {
+      Object.assign(updated, nextAssigneeFields);
+      if ((nextAssigneeFields.assigneeIds ?? []).length === 0) {
+        updated.claimedById = null;
+        updated.claimedByName = null;
+        updated.claimedAt = null;
+      }
     }
 
     if (input.status !== undefined && input.status !== existing.status) {
@@ -268,7 +306,16 @@ export const useTaskStore = create<TaskStoreState>((set, get) => {
       if (updated.status !== existing.status) patch.status = updated.status;
       if (updated.priority !== existing.priority) patch.priority = updated.priority;
       if (updated.deadline !== existing.deadline) patch.deadline = updated.deadline;
-      if ((updated.assigneeId || null) !== (existing.assigneeId || null)) patch.assigneeId = updated.assigneeId ?? null;
+      const prevAssigneeIds = getTaskAssignees(existing).map((a) => a.id);
+      const nextAssigneeIds = getTaskAssignees(updated).map((a) => a.id);
+      if (!sameIds(prevAssigneeIds, nextAssigneeIds)) {
+        patch.assigneeIds = nextAssigneeIds;
+        if (nextAssigneeIds.length === 0) {
+          patch.claimedById = null;
+          patch.claimedByName = null;
+          patch.claimedAt = null;
+        }
+      }
       if (updated.position !== existing.position || updated.status !== existing.status) {
         patch.position = updated.position;
       }
@@ -289,9 +336,14 @@ export const useTaskStore = create<TaskStoreState>((set, get) => {
         position: updated.position,
         completedAt: updated.completedAt,
         updatedAt: updated.updatedAt,
+        assignees: updated.assignees ?? [],
+        assigneeIds: updated.assigneeIds ?? [],
         assigneeId: updated.assigneeId,
         assigneeName: updated.assigneeName,
         assigneePicture: updated.assigneePicture,
+        claimedById: updated.claimedById ?? null,
+        claimedByName: updated.claimedByName ?? null,
+        claimedAt: updated.claimedAt ?? null,
       });
 
       if (existing.status !== updated.status) {
@@ -496,13 +548,59 @@ export const useTaskStore = create<TaskStoreState>((set, get) => {
 
     try {
       await updateTaskRow(taskId, { comments: nextComments, updatedAt: now });
-      logLocal("task.comment", `Menulis komentar di tugas "${task.title}"`, taskId);
+      logLocal("task.comment", `Menulis komentar di task "${task.title}"`, taskId);
       return true;
     } catch {
       set((s) => ({
         tasks: s.tasks.map((t) => (t.id === taskId ? { ...t, comments: task.comments || [] } : t)),
       }));
       return false;
+    }
+  },
+
+  claimTask: async (id) => {
+    const task = get().tasks.find((t) => t.id === id);
+    if (!task) return { ok: false, error: t("claim.taskNotFound") };
+    if (getTaskAssignees(task).length > 0) return { ok: false, error: t("claim.alreadyClaimed") };
+    if (!isCloudBoardActive()) return { ok: false, error: t("claim.cloudOnly") };
+    const user = getSessionUser();
+    if (!user) return { ok: false, error: t("claim.loginRequired") };
+    try {
+      await sendCloudBoardOpSync("task.claim", { id });
+      const now = new Date().toISOString();
+      const fields = resolveAssignees([user.id]);
+      set((s) => ({
+        tasks: s.tasks.map((t) =>
+          t.id === id && getTaskAssignees(t).length === 0
+            ? {
+                ...t,
+                ...fields,
+                claimedById: user.id,
+                claimedByName: user.name,
+                claimedAt: now,
+                updatedAt: now,
+              }
+            : t,
+        ),
+      }));
+      toast.success(t("claim.successToast", { title: task.title }));
+      return { ok: true };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      toast.error(t("claim.failedTitle"), { description: message });
+      // Pull the authoritative board so a lost claim race immediately shows the real assignee.
+      try {
+        const board = await getCloudBoardMode()?.fetchFullBoard();
+        if (board && Array.isArray(board.tasks) && Array.isArray(board.columns)) {
+          set({
+            tasks: sortByPosition(board.tasks),
+            columns: board.columns.length === 3 ? sortByPosition(board.columns) : get().columns,
+          });
+        }
+      } catch {
+        // keep current state
+      }
+      return { ok: false, error: message };
     }
   },
 

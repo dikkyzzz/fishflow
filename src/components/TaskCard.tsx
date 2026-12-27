@@ -2,16 +2,19 @@ import { memo } from "react";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { motion } from "framer-motion";
-import { Check, Copy, Eye, MessageSquare, MoreHorizontal, ShieldCheck, Trash2 } from "lucide-react";
+import { Check, Copy, Eye, Hand, MessageSquare, MoreHorizontal, ShieldCheck, Trash2, UserCheck } from "lucide-react";
 import type { ColumnId, GroupRole, Task } from "@/types";
 import { cn } from "@/lib/utils";
 import { columnLabelById, priorityLabel, useI18n } from "@/i18n";
+import { formatAssigneeNames, getTaskAssignees } from "@/lib/assignees";
 import {
+  canClaimTask,
   canDeleteTask,
   canDragTask,
   canMoveTask,
 } from "@/lib/permissions";
 import { useGroupStore } from "@/stores/groupStore";
+import { useTaskStore } from "@/stores/taskStore";
 import { PERSONAL_GROUP_ID } from "@/types";
 import { DeadlineBadge } from "@/components/DeadlineBadge";
 import { PriorityBadge } from "@/components/PriorityBadge";
@@ -41,15 +44,15 @@ export interface TaskCardVisualProps {
 }
 
 const PRIORITY_RAIL: Record<Task["priority"], string> = {
-  high: "bg-[#d62828]",
-  medium: "bg-[#d97706]",
-  low: "bg-[#0033cc]",
+  high: "bg-red-500",
+  medium: "bg-amber-500",
+  low: "bg-emerald-500",
 };
 
 const DENSE_PRIORITY_TEXT: Record<Task["priority"], string> = {
-  high: "text-[#b91c1c] dark:text-[#fca5a5]",
-  medium: "text-[#92400e] dark:text-[#fcd34d]",
-  low: "text-[#0033cc] dark:text-[#9db8ff]",
+  high: "text-red-700 dark:text-red-300",
+  medium: "text-amber-700 dark:text-amber-300",
+  low: "text-emerald-700 dark:text-emerald-300",
 };
 
 function useCardPermissions(task: Task) {
@@ -75,7 +78,33 @@ function useCardPermissions(task: Task) {
       return !isCloud || canMoveTask(role, user?.id, task, target, requireApproval);
     },
     canDrag: !isCloud || canDragTask(role, user?.id, task),
+    canClaim: isCloud && canClaimTask(role, task),
   };
+}
+
+/** Stacked multi-PIC avatars (2+ people can share one task). */
+function AssigneeStack({ task, size = 16, max = 2 }: { task: Task; size?: number; max?: number }) {
+  const list = getTaskAssignees(task);
+  if (list.length === 0) return null;
+  const shown = list.slice(0, max);
+  const rest = list.length - shown.length;
+  return (
+    <span className="inline-flex shrink-0 items-center" title={formatAssigneeNames(task)}>
+      {shown.map((a, i) => (
+        <span key={a.id} className={cn("rounded-full ring-1 ring-card", i > 0 && "-ml-1.5")}>
+          <Avatar name={a.name} picture={a.picture || undefined} size={size} />
+        </span>
+      ))}
+      {rest > 0 && (
+        <span
+          style={{ height: size, minWidth: size }}
+          className="-ml-1.5 inline-flex items-center justify-center rounded-full bg-muted px-1 text-[9px] font-semibold text-muted-foreground ring-1 ring-card"
+        >
+          +{rest}
+        </span>
+      )}
+    </span>
+  );
 }
 
 export function TaskCardVisual({
@@ -105,32 +134,16 @@ export function TaskCardVisual({
       className={cn(
         "group relative overflow-hidden rounded-md border text-left transition-colors duration-150 select-none",
         isOverlay
-          ? "rotate-[1.5deg] cursor-grabbing border-[#0033cc]/50 bg-card shadow-xl ring-1 ring-[#0033cc]/20"
+          ? "rotate-[1.5deg] cursor-grabbing border-[#0284c7]/50 bg-card shadow-xl ring-1 ring-[#0284c7]/20"
           : isPlaceholder
             ? "border-dashed border-zinc-400/70 bg-zinc-200/40 dark:border-zinc-600 dark:bg-zinc-800/35"
             : perms.canDrag
-              ? "border-[#d4d4d8] bg-card shadow-none hover:border-[#0033cc]/45 dark:border-zinc-700 dark:hover:border-[#4d79ff]/50 cursor-grab active:cursor-grabbing"
-              : "border-[#d4d4d8] bg-card shadow-none hover:border-zinc-400 dark:border-zinc-700 cursor-pointer",
+              ? "card-motif border-[#d4d4d8] bg-card shadow-none hover:border-zinc-400 dark:border-zinc-700 dark:hover:border-zinc-500 cursor-grab active:cursor-grabbing"
+              : "card-motif border-[#d4d4d8] bg-card shadow-none hover:border-zinc-400 dark:border-zinc-700 cursor-pointer",
         dense ? "px-2 pb-1.5 pt-2" : compact ? "px-2.5 pb-2 pt-2.5" : "px-3 pb-2.5 pt-3",
       )}
       data-priority={task.priority}
     >
-      {/* BMKG logo signature: stacked blue + green horizontal lists on a white card base */}
-      <span aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-[5px] flex flex-col">
-        <span className="h-[3px] w-full bg-[#0033cc] dark:bg-[#3b6cff]" />
-        <span className="h-[2px] w-full bg-[#009900] dark:bg-[#22c55e]" />
-      </span>
-
-      {/* Priority rail along the left edge */}
-      {!isPlaceholder && (
-        <span
-          aria-hidden="true"
-          className={cn(
-            "pointer-events-none absolute left-0 top-[5px] bottom-0 w-[3px]",
-            PRIORITY_RAIL[task.priority],
-          )}
-        />
-      )}
 
       <div className={cn("flex items-start gap-2", isPlaceholder && "opacity-0")}>
         <button
@@ -147,8 +160,8 @@ export function TaskCardVisual({
             "mt-0.5 flex h-[16px] w-[16px] shrink-0 items-center justify-center rounded-full border transition-colors",
             perms.canToggleDone() ? "cursor-pointer" : "cursor-not-allowed opacity-50",
             isDone
-              ? "border-emerald-500 bg-emerald-500 text-white hover:bg-emerald-600"
-              : "border-zinc-300 bg-transparent text-transparent hover:border-emerald-500 hover:text-emerald-500 dark:border-zinc-600",
+              ? "border-[#0284c7] bg-[#0284c7] text-white hover:bg-[#0369a1] dark:border-[#38bdf8] dark:bg-[#0284c7]"
+              : "border-zinc-300 bg-transparent text-transparent hover:border-[#0284c7] hover:text-[#0284c7] dark:border-zinc-600 dark:hover:border-[#38bdf8] dark:hover:text-[#38bdf8]",
           )}
         >
           <Check className="h-2.5 w-2.5 stroke-[2.5]" />
@@ -182,15 +195,36 @@ export function TaskCardVisual({
                   <DeadlineBadge deadline={task.deadline} status={task.status} now={now} compact tiny />
                   {isDone && task.completionProof && (
                     <ShieldCheck
-                      className="h-3 w-3 shrink-0 text-[#009900] dark:text-[#4ade80]"
+                      className="h-3 w-3 shrink-0 text-emerald-600 dark:text-emerald-300/90"
                       aria-label={t("proof.cardTitle")}
                       data-testid="card-proof-badge"
                     />
                   )}
-                  {task.assigneeName && (
-                    <span title={task.assigneeName} className="shrink-0">
-                      <Avatar name={task.assigneeName} picture={task.assigneePicture || undefined} size={15} />
+                  {task.claimedById && (
+                    <span
+                      className="inline-flex shrink-0 items-center text-zinc-500 dark:text-zinc-300"
+                      title={t("claim.claimedBy", { name: task.claimedByName || "" })}
+                      data-testid="card-claim-badge"
+                    >
+                      <UserCheck className="h-3 w-3" />
                     </span>
+                  )}
+                  <AssigneeStack task={task} size={15} max={1} />
+                  {perms.canClaim && !isDone && (
+                    <button
+                      type="button"
+                      data-testid="card-claim-button"
+                      aria-label={t("claim.action")}
+                      title={t("claim.action")}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void useTaskStore.getState().claimTask(task.id);
+                      }}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      className="inline-flex h-[15px] w-[15px] shrink-0 items-center justify-center rounded border border-zinc-200 bg-zinc-50 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-700 dark:border-zinc-500/40 dark:bg-zinc-500/10 dark:text-zinc-300 dark:hover:bg-zinc-500/20 transition-colors cursor-pointer"
+                    >
+                      <Hand className="h-2.5 w-2.5" />
+                    </button>
                   )}
                 </div>
                 {!isOverlay && !isPlaceholder && (
@@ -252,22 +286,46 @@ export function TaskCardVisual({
                   )}
                   {isDone && task.completionProof && (
                     <span
-                      className="inline-flex shrink-0 items-center gap-0.5 rounded bg-[#009900]/12 px-1 py-px text-[10px] font-semibold text-[#007700] dark:bg-[#009900]/20 dark:text-[#4ade80]"
+                      className="inline-flex shrink-0 items-center gap-0.5 rounded bg-emerald-100/80 px-1 py-px text-[10px] font-semibold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
                       title={t("proof.cardTitle")}
                       data-testid="card-proof-badge"
                     >
                       <ShieldCheck className="h-2.5 w-2.5" />
                     </span>
                   )}
+                  {task.claimedById && (
+                    <span
+                      className="inline-flex shrink-0 items-center gap-0.5 rounded bg-zinc-100 px-1 py-px text-[10px] font-semibold text-zinc-600 dark:bg-zinc-500/15 dark:text-zinc-300"
+                      title={t("claim.claimedBy", { name: task.claimedByName || "" })}
+                      data-testid="card-claim-badge"
+                    >
+                      <UserCheck className="h-2.5 w-2.5" />
+                      {(task.claimedByName || "").split(" ")[0]}
+                    </span>
+                  )}
+                  {perms.canClaim && !isDone && (
+                    <button
+                      type="button"
+                      data-testid="card-claim-button"
+                      aria-label={t("claim.action")}
+                      title={t("claim.action")}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void useTaskStore.getState().claimTask(task.id);
+                      }}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-md border border-zinc-200 bg-zinc-50 px-1.5 py-0.5 text-[10px] font-semibold text-zinc-600 hover:bg-zinc-100 dark:border-zinc-500/40 dark:bg-zinc-500/10 dark:text-zinc-300 dark:hover:bg-zinc-500/20 transition-colors cursor-pointer"
+                    >
+                      <Hand className="h-2.5 w-2.5" />
+                      {t("claim.actionShort")}
+                    </button>
+                  )}
                 </div>
 
-                {task.assigneeName && !compact && (
-                  <span
-                    className="inline-flex items-center gap-1 shrink-0 text-[10px] text-muted-foreground"
-                    title={task.assigneeName}
-                  >
-                    <Avatar name={task.assigneeName} picture={task.assigneePicture || undefined} size={16} />
-                  </span>
+                {!compact && (
+                  <div className="shrink-0">
+                    <AssigneeStack task={task} size={16} />
+                  </div>
                 )}
 
                 {!isOverlay && !isPlaceholder && (
@@ -338,6 +396,15 @@ function CardActionsMenuContent({
         <Copy /> {t("card.duplicateTask")}
       </DropdownMenuItem>
 
+      {perms.canClaim && task.status !== "done" && (
+        <DropdownMenuItem
+          data-testid="menu-claim-task"
+          onSelect={() => void useTaskStore.getState().claimTask(task.id)}
+        >
+          <Hand /> {t("claim.menuClaim")}
+        </DropdownMenuItem>
+      )}
+
       {moveTargets.length > 0 && (
         <>
           <DropdownMenuSeparator />
@@ -349,7 +416,7 @@ function CardActionsMenuContent({
           )}
           {moveTargets.includes("in_progress") && (
             <DropdownMenuItem onSelect={() => onMoveTo?.("in_progress")}>
-              <span className="h-2 w-2 rounded-full bg-blue-500" /> {columnLabelById("in_progress")}
+              <span className="h-2 w-2 rounded-full bg-amber-500" /> {columnLabelById("in_progress")}
             </DropdownMenuItem>
           )}
           {moveTargets.includes("done") && (
@@ -435,7 +502,7 @@ export const SortableTaskCard = memo(function SortableTaskCard({
       data-tour="task-card"
       data-can-drag={perms.canDrag ? "true" : "false"}
       className={cn(
-        "touch-manipulation rounded-md outline-none focus-visible:ring-2 focus-visible:ring-[#0033cc]",
+        "touch-manipulation rounded-md outline-none focus-visible:ring-2 focus-visible:ring-[#0284c7]",
         isDragging && "z-0",
         !perms.canDrag && "cursor-default",
       )}

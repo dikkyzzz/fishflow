@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { History, MessageSquare, Send, Trash2, Users, X } from "lucide-react";
+import { BarChart3, History, MessageSquare, Send, Trash2, Users, X } from "lucide-react";
+import type { GroupRole } from "@/types";
 import { PERSONAL_GROUP_ID } from "@/types";
 import { useGroupStore } from "@/stores/groupStore";
 import { useTaskStore } from "@/stores/taskStore";
+import { computeBoardStats } from "@/lib/stats";
 import { cn } from "@/lib/utils";
 import { formatRelativeTimeLocalized, useI18n } from "@/i18n";
 import { useViewport } from "@/lib/useViewport";
@@ -102,6 +104,17 @@ export function CollaborationPanel() {
               >
                 <History className="h-3.5 w-3.5" /> <span className="max-w-[110px] truncate">{t("chat.tabLog")}</span>
               </button>
+              <button
+                type="button"
+                onClick={() => setTab("stats")}
+                data-testid="panel-tab-stats"
+                className={cn(
+                  "flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer",
+                  tab === "stats" ? "bg-card text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <BarChart3 className="h-3.5 w-3.5" /> <span className="max-w-[90px] truncate">{t("stats.tab")}</span>
+              </button>
             </div>
             <button
               type="button"
@@ -113,7 +126,9 @@ export function CollaborationPanel() {
             </button>
           </div>
 
-          {tab === "chat" ? (
+          {tab === "stats" ? (
+            <StatsPanel />
+          ) : tab === "chat" ? (
             isCloudBoard ? (
               <>
                 <div className="border-b border-border px-3 py-2 flex items-center justify-between gap-2 shrink-0 bg-muted/25">
@@ -122,7 +137,7 @@ export function CollaborationPanel() {
                     <span
                       className={cn(
                         "h-1.5 w-1.5 rounded-full",
-                        connectionStatus === "online" ? "bg-emerald-500" : "bg-amber-500",
+                        connectionStatus === "online" ? "bg-[#0284c7]" : "bg-amber-500",
                       )}
                     />
                     {connectionStatus === "online" ? t("group.liveBadge") : t("group.connecting")}
@@ -158,8 +173,8 @@ export function CollaborationPanel() {
                           className={cn(
                             "max-w-[92%] rounded-md border px-2.5 py-1.5 text-xs leading-relaxed break-words [overflow-wrap:anywhere] whitespace-pre-wrap",
                             mine
-                              ? "border-[#0033cc]/40 border-l-[3px] border-l-[#0033cc] bg-[#f5f8ff] text-foreground dark:border-[#4d79ff]/40 dark:border-l-[#4d79ff] dark:bg-[#0033cc]/15"
-                              : "border-border border-l-[3px] border-l-[#009900] bg-white text-foreground dark:bg-card",
+                              ? "border-[#0284c7]/40 border-l-[3px] border-l-[#0284c7] bg-[#f0f9ff] text-foreground dark:border-[#38bdf8]/40 dark:border-l-[#38bdf8] dark:bg-[#0284c7]/15"
+                              : "border-border border-l-[3px] border-l-[#0284c7] bg-white text-foreground dark:bg-card",
                           )}
                         >
                           {m.text}
@@ -297,5 +312,143 @@ export function CollaborationPanel() {
         </div>
       )}
     </aside>
+  );
+}
+
+function StatCell({
+  label,
+  value,
+  accent = false,
+  danger = false,
+  testId,
+}: {
+  label: string;
+  value: number;
+  accent?: boolean;
+  danger?: boolean;
+  testId?: string;
+}) {
+  return (
+    <div
+      className={cn(
+        "rounded-md border px-1.5 py-1 text-center",
+        danger
+          ? "border-destructive/30 bg-destructive/5"
+          : accent
+            ? "border-[#0284c7]/30 bg-[#f0f9ff] dark:border-[#38bdf8]/30 dark:bg-[#0284c7]/12"
+            : "border-border bg-muted/30",
+      )}
+      data-testid={testId}
+    >
+      <p
+        className={cn(
+          "text-[13px] font-bold leading-none tabular-nums",
+          danger ? "text-destructive" : accent ? "text-[#0369a1] dark:text-[#7dd3fc]" : "text-foreground",
+        )}
+      >
+        {value}
+      </p>
+      <p className="mt-0.5 text-[9px] leading-tight text-muted-foreground">{label}</p>
+    </div>
+  );
+}
+
+/** Group / board performance statistics derived from current tasks + members. */
+function StatsPanel() {
+  const { t } = useI18n();
+  const tasks = useTaskStore((s) => s.tasks);
+  const activeGroupId = useGroupStore((s) => s.activeGroupId);
+  const groups = useGroupStore((s) => s.groups);
+  const isCloudBoard = activeGroupId !== PERSONAL_GROUP_ID;
+  const group = isCloudBoard ? groups.find((g) => g.id === activeGroupId) ?? null : null;
+
+  const stats = useMemo(() => computeBoardStats(tasks, group?.members ?? []), [tasks, group]);
+
+  return (
+    <div className="flex flex-1 flex-col min-h-0" data-testid="stats-panel">
+      <div className="border-b border-border px-3 py-2 bg-muted/25 shrink-0">
+        <p className="text-[11px] font-semibold text-foreground">
+          {isCloudBoard ? t("stats.title") : t("stats.localTitle")}
+        </p>
+        <p className="text-[10px] text-muted-foreground">
+          {isCloudBoard ? t("stats.subtitle") : t("stats.localSubtitle")}
+        </p>
+      </div>
+
+      <div className="flex-1 overflow-y-auto kanban-scroll p-3 space-y-3">
+        {stats.total === 0 ? (
+          <p className="py-10 text-center text-xs text-muted-foreground">{t("stats.emptyBoard")}</p>
+        ) : (
+          <>
+            <div className="rounded-lg border border-border bg-background px-3 py-2.5">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-semibold text-foreground">{t("stats.completion")}</span>
+                <span className="font-semibold tabular-nums text-[#0369a1] dark:text-[#7dd3fc]">
+                  {stats.percent}%
+                </span>
+              </div>
+              <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                <div
+                  className="h-full rounded-full bg-[#0284c7] transition-[width] duration-300 dark:bg-[#38bdf8]"
+                  style={{ width: `${stats.percent}%` }}
+                />
+              </div>
+              <div className="mt-2 grid grid-cols-3 gap-1.5">
+                <StatCell label={t("stats.totalTasks")} value={stats.total} testId="stats-total" />
+                <StatCell label={t("stats.done")} value={stats.done} accent testId="stats-done" />
+                <StatCell label={t("stats.inProgress")} value={stats.inProgress} testId="stats-inprogress" />
+                <StatCell label={t("stats.todo")} value={stats.todo} testId="stats-todo" />
+                <StatCell label={t("stats.overdue")} value={stats.overdue} danger testId="stats-overdue" />
+                <StatCell label={t("stats.unassigned")} value={stats.unassigned} testId="stats-unassigned" />
+              </div>
+            </div>
+
+            <div>
+              <p className="mb-1.5 text-[11px] font-semibold text-foreground">{t("stats.membersTitle")}</p>
+              {stats.members.length === 0 ? (
+                <p className="rounded-lg border border-dashed border-border px-3 py-3 text-center text-[11px] text-muted-foreground">
+                  {t("stats.noMembers")}
+                </p>
+              ) : (
+                <div className="space-y-1.5">
+                  {stats.members.map((m) => (
+                    <div
+                      key={m.id}
+                      data-testid="stats-member-row"
+                      data-member-id={m.id}
+                      className="rounded-lg border border-border/60 bg-background px-2.5 py-2"
+                    >
+                      <div className="flex items-center gap-2">
+                        <Avatar name={m.name} picture={m.picture || undefined} size={22} />
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-[11px] font-medium text-foreground">{m.name}</p>
+                          {m.role && <RoleBadge role={m.role as GroupRole} compact />}
+                        </div>
+                        <div className="shrink-0 text-right">
+                          <p className="text-[11px] font-semibold tabular-nums text-foreground">
+                            {t("stats.memberOf", { done: m.done, total: m.total })}
+                          </p>
+                          {m.overdue > 0 && (
+                            <p className="text-[10px] font-medium text-destructive">
+                              {t("stats.overdueChip", { n: m.overdue })}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                      <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-muted">
+                        <div
+                          className="h-full rounded-full bg-[#0284c7] dark:bg-[#38bdf8]"
+                          style={{ width: `${m.percent}%` }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    </div>
   );
 }

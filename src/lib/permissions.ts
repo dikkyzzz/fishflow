@@ -1,4 +1,5 @@
 import type { ColumnId, GroupRole, Task } from "@/types";
+import { hasTaskAssignee, taskAssigneeIds } from "@/lib/assignees";
 
 export type RoleLabelKey = "group.roleOwner" | "group.roleLead" | "group.roleStaff" | "group.roleViewer";
 
@@ -64,24 +65,41 @@ export function canTransferOwnership(
   return actorRole === "owner" && Boolean(currentUserId) && targetUserId !== currentUserId;
 }
 
+/** Whether userId is one of the task's PICs (multi-PIC aware; also matches legacy assigneeId). */
+export function isTaskPic(userId: string | undefined, task: Task): boolean {
+  const id = String(userId || "");
+  return Boolean(id) && taskAssigneeIds(task).includes(id);
+}
+
 /** Whether the user can drag a task card at all (within its column or across columns). */
 export function canDragTask(
   role: GroupRole | null | undefined,
   userId: string | undefined,
   task: Task,
 ): boolean {
-  void userId;
   if (role == null) return true; // Personal board
   if (role === "owner" || role === "lead") return true;
-  // Staff may only move tasks that do NOT have a PIC yet. Assigned tasks are comment-only for staff.
-  if (role === "staff") return !task.assigneeId;
+  // Staff may move tasks without a PIC, and tasks where they are one of the PICs (v1.4.0).
+  // Tasks PIC'd by someone else are comment-only for staff.
+  if (role === "staff") return !hasTaskAssignee(task) || isTaskPic(userId, task);
   return false;
 }
 
-/** Staff can edit `description` only on tasks without a PIC; tasks with a PIC are comment-only. */
+/** Staff can edit `description` on tasks without a PIC, and on tasks where they are one of the PICs. */
 export function canStaffEditDescription(userId: string | undefined, task: Task): boolean {
-  void userId;
-  return !task.assigneeId;
+  return !hasTaskAssignee(task) || isTaskPic(userId, task);
+}
+
+/** Whether a cloud group member may claim an unassigned task (visible claim proof). */
+export function canClaimTask(
+  role: GroupRole | null | undefined,
+  task: Task,
+  isCloud = true,
+): boolean {
+  if (!isCloud || role == null) return false;
+  if (role === "viewer") return false;
+  if (task.status === "done") return false;
+  return !hasTaskAssignee(task);
 }
 
 export function canMoveTask(
@@ -91,12 +109,11 @@ export function canMoveTask(
   targetStatus: ColumnId,
   requireDoneApproval: boolean,
 ): boolean {
-  void userId;
   if (role == null) return true; // Personal board
   if (role === "viewer") return false;
   if (role === "owner" || role === "lead") return true;
   if (role === "staff") {
-    if (task.assigneeId) return false;
+    if (hasTaskAssignee(task) && !isTaskPic(userId, task)) return false;
     if (targetStatus !== task.status && targetStatus === "done" && requireDoneApproval) return false;
     return true;
   }
@@ -148,11 +165,10 @@ export function canStaffMoveHere(
   targetStatus: ColumnId,
   requireDoneApproval: boolean,
 ): { ok: boolean; reasonKey?: "permStaffPicOnly" | "permStaffCommentOnly" | "permDoneApproval" } {
-  void userId;
   if (role == null) return { ok: true };
   if (role === "viewer") return { ok: false };
   if (role === "owner" || role === "lead") return { ok: true };
-  if (task.assigneeId) {
+  if (hasTaskAssignee(task) && !isTaskPic(userId, task)) {
     return { ok: false, reasonKey: "permStaffCommentOnly" };
   }
   if (targetStatus !== task.status && targetStatus === "done" && requireDoneApproval) {

@@ -71,10 +71,10 @@ export async function checkDeadlineNotifications(tasks: readonly Task[]): Promis
         sendNotification({
           title: overdueWindow
             ? isId
-              ? "Tugas terlambat"
+              ? "Task terlambat"
               : "Task overdue"
             : isId
-              ? "Tugas segera jatuh tempo"
+              ? "Task segera jatuh tempo"
               : "Task due soon",
           body: task.title,
         });

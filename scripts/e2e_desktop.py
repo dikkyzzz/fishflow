@@ -244,7 +244,7 @@ def run_checks(data_dir: Path):
 
         # 2. Create a task via real UI clicks + keyboard typing
         print("2. Creating a task via the New Task dialog...")
-        cdp.click_text_button("Tugas Baru")
+        cdp.click_text_button("Task Baru")
         time.sleep(0.3)
         assert cdp.eval("document.getElementById('task-title') !== null"), "New task dialog did not open"
         cdp.click_selector("#task-title")
@@ -257,7 +257,7 @@ def run_checks(data_dir: Path):
             if (high) high.click();
         })()""")
         time.sleep(0.2)
-        cdp.click_text_button("Buat Tugas", "Create task")
+        cdp.click_text_button("Buat Task", "Create task")
         time.sleep(0.7)
         tasks, _ = read_db(data_dir)
         created = [t for t in tasks if t[1] == "Uji Persistensi E2E"]
@@ -322,7 +322,7 @@ def run_checks(data_dir: Path):
 
         # 5. Search filter
         print("5. Testing search filtering...")
-        cdp.click_selector('input[aria-label="Cari tugas"]')
+        cdp.click_selector('input[aria-label="Cari task"]')
         cdp.call("Input.insertText", {"text": "Uji Persistensi"})
         time.sleep(0.3)
         filtered_count = cdp.eval("document.querySelectorAll('div[aria-label^=\"Task:\"]').length")

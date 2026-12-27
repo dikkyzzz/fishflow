@@ -391,10 +391,10 @@ def sign_in_google(cdp: CDP, server_url: str, expected_name: str):
 
 
 def create_task_ui(cdp: CDP, title: str):
-    cdp.click_selector('button[aria-label="Tugas Baru"]')
+    cdp.click_selector('button[aria-label="Task Baru"]')
     wait_until(f"{cdp.name}: new task dialog", lambda: cdp.eval("document.getElementById('task-title') !== null"))
     cdp.fill_input("#task-title", title)
-    cdp.click_text_button("Buat Tugas")
+    cdp.click_text_button("Buat Task")
     wait_until(f"{cdp.name}: new task dialog closed", lambda: cdp.eval("document.getElementById('task-title') === null"))
 
 
@@ -424,6 +424,43 @@ def close_manage_dialog(cdp: CDP):
     if cdp.eval("document.querySelector('[data-testid=\"group-manage-dialog\"]') !== null"):
         cdp.click_text_button("Tutup", "Close", scope='[data-testid="group-manage-dialog"]')
         time.sleep(0.25)
+
+
+def choose_assignee(cdp: CDP, name: str):
+    """v1.4.0 multi-PIC picker: Popover trigger + checkbox options (multi-select)."""
+    cdp.click_selector('[data-testid="task-assignee-select"]')
+    wait_until(
+        f"{cdp.name}: assignee options visible",
+        lambda: cdp.eval("document.querySelectorAll('[data-testid=\"assignee-option\"]').length >= 1"),
+    )
+
+    def find_option():
+        return cdp.eval(
+            f"""(() => {{
+                const opt = [...document.querySelectorAll('[data-testid="assignee-option"]')]
+                    .find(o => o.textContent.includes({json.dumps(name)}));
+                if (!opt) return null;
+                const r = opt.getBoundingClientRect();
+                if (r.width <= 0 || r.height <= 0) return null;
+                return {{ x: r.left + r.width / 2, y: r.top + r.height / 2 }};
+            }})()"""
+        )
+
+    rect = wait_until(f"{cdp.name}: assignee option {name!r}", find_option)
+    cdp.click_point(rect["x"], rect["y"])
+    wait_until(
+        f"{cdp.name}: option {name!r} selected",
+        lambda: cdp.eval(
+            f"""(() => {{
+                const opt = [...document.querySelectorAll('[data-testid="assignee-option"]')]
+                    .find(o => o.textContent.includes({json.dumps(name)}));
+                return opt?.getAttribute('aria-selected') === 'true';
+            }})()"""
+        ),
+    )
+    # Escape closes only the popover, not the task dialog
+    cdp.eval("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); 'esc'")
+    time.sleep(0.25)
 
 
 def get_logs(cdp: CDP) -> list[dict]:
@@ -677,15 +714,15 @@ def run():
         cdp_b.screenshot("02-board-synced-B.png")
         print("   OK: Drag & drop move synced live to the other client")
 
-        print("8b. Testing PIC assignment, 'Tugas Saya' filter, and progress comments sync + anti-spoof...")
+        print("8b. Testing PIC assignment, 'Task Saya' filter, and progress comments sync + anti-spoof...")
         # A assigns Sinta as PIC of the card via Task Detail dialog
         cdp_a.click_selector('div[aria-label="Task: Riset pasar Q1 (direvisi Sinta)"]')
         wait_until("A detail dialog open", lambda: cdp_a.eval("document.getElementById('task-title')?.value === 'Riset pasar Q1 (direvisi Sinta)'"))
-        cdp_a.choose_radix_option('[data-testid="task-assignee-select"]', "Sinta Dewi")
+        choose_assignee(cdp_a, "Sinta Dewi")
         cdp_a.click_selector('[data-testid="detail-save-task"]')
         wait_until("A detail dialog closed", lambda: cdp_a.eval("document.getElementById('task-title') === null"))
 
-        # B sees PIC avatar on card and filters via "Tugas Saya"
+        # B sees PIC avatar on card and filters via "Task Saya"
         def b_sees_pic():
             return cdp_b.eval(
                 """(() => {
@@ -703,7 +740,7 @@ def run():
         cdp_b.click_selector('[data-testid="my-tasks-filter-button"]')  # reset
         time.sleep(0.3)
         assert card_status_in_dom(cdp_b, "Tugas Tanpa PIC") is not None, "Unassigned task should reappear after resetting My Tasks"
-        print("   OK: PIC assignment synced live; 'Tugas Saya' filter shows only PIC tasks")
+        print("   OK: PIC assignment synced live; 'Task Saya' filter shows only PIC tasks")
 
         # B posts a progress comment via UI -> A sees it live in task detail
         cdp_b.click_selector('div[aria-label="Task: Riset pasar Q1 (direvisi Sinta)"]')
@@ -768,7 +805,7 @@ def run():
 
         def logs_match(cdp: CDP):
             entries = get_logs(cdp)
-            has_budi_create = any(e["user"] == "Budi Santoso" and "Menambahkan tugas" in e["text"] and "Riset pasar Q1 oleh Budi" in e["text"] for e in entries)
+            has_budi_create = any(e["user"] == "Budi Santoso" and "Menambahkan task" in e["text"] and "Riset pasar Q1 oleh Budi" in e["text"] for e in entries)
             has_sinta_edit = any(e["user"] == "Sinta Dewi" and "direvisi Sinta" in e["text"] for e in entries)
             has_budi_move = any(e["user"] == "Budi Santoso" and "Memindahkan" in e["text"] and "Sedang Dikerjakan" in e["text"] for e in entries)
             return has_budi_create and has_sinta_edit and has_budi_move
@@ -865,6 +902,16 @@ def run():
         cdp_b.click_selector('[data-testid="toggle-collab-panel"]')
         time.sleep(0.4)
         wait_until("B unread badge cleared", lambda: cdp_b.eval("document.querySelector('[data-testid=\"unread-chat-badge\"]') === null"))
+        # v1.4.0: receiving a chat while the panel is closed shows a bottom-right toast
+        # (duration 3.5s) that overlaps the panel's send button — dismiss & wait it out.
+        cdp_b.eval(
+            "document.querySelectorAll('[data-sonner-toast] button[aria-label]').forEach(b => { try { b.click(); } catch(e){} })"
+        )
+        wait_until(
+            "B chat notification toast cleared",
+            lambda: not cdp_b.eval("[...document.querySelectorAll('[data-sonner-toast]')].some(e => e.innerText.includes('Sinta, tolong cek'))"),
+            timeout=10,
+        )
         cdp_b.fill_input('[data-testid="chat-input"]', "Siap Budi, deadline sudah aku cek!")
         cdp_b.click_selector('[data-testid="chat-send-button"]')
         wait_until(
@@ -976,8 +1023,8 @@ def run():
             "B switched to cloud group board as viewer",
             lambda: "Tim Produk Nusantara" in (cdp_b.eval("document.querySelector('[data-testid=\"group-switcher-trigger\"]')?.innerText") or ""),
         )
-        # Viewer cannot create tasks via Tugas Baru button
-        cdp_b.click_selector('button[aria-label="Tugas Baru"]')
+        # Viewer cannot create tasks via Task Baru button
+        cdp_b.click_selector('button[aria-label="Task Baru"]')
         time.sleep(0.4)
         assert cdp_b.eval("document.getElementById('task-title') === null"), "Viewer must NOT be able to open New Task dialog"
         # Viewer cannot drag cards and cannot see invite code

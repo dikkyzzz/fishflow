@@ -51,7 +51,7 @@ pub fn build_tray_menu<R: Runtime>(
 ) -> tauri::Result<tauri::menu::Menu<R>> {
     let is_en = language == "en";
     let show_label = if is_en { "Show / Hide FishFlow" } else { "Tampilkan / Sembunyikan FishFlow" };
-    let new_label = if is_en { "New Task" } else { "Tugas Baru" };
+    let new_label = if is_en { "New Task" } else { "Task Baru" };
     let top_label = if is_en { "Always on Top" } else { "Selalu di Atas (Always on Top)" };
     let quit_label = if is_en { "Quit FishFlow" } else { "Keluar FishFlow" };
 

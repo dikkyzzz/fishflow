@@ -208,8 +208,8 @@ export function App() {
     <TooltipProvider delayDuration={350}>
       <div className="flex h-screen w-screen flex-col overflow-hidden bg-background text-foreground">
         <TitleBar />
-        {/* Signature BMKG accent strip — blue and green lists on a clean white base */}
-        <div className="bmkg-stripe h-[4px] w-full shrink-0" aria-hidden="true" />
+        {/* Signature FishFlow accent strip: a single line in the logo ocean blue */}
+        <div className="brand-stripe h-[4px] w-full shrink-0" aria-hidden="true" />
 
         {/* Body: board + optional right collaboration panel */}
         <div className="relative flex min-h-0 flex-1 overflow-hidden">
@@ -242,7 +242,7 @@ export function App() {
             </div>
 
             {/* Board area */}
-            <main className="relative min-h-0 flex-1">
+            <main className="relative min-h-0 flex-1 fishflow-motif-bg">
               {!ready ? (
                 <div className="flex h-full items-center justify-center">
                   <div className="flex flex-col items-center gap-3 text-center px-6">

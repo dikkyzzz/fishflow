@@ -138,4 +138,49 @@ describe("cloudBoardReducer (applyBoardOpToState)", () => {
     // Original state untouched (immutable)
     expect(s0.tasks[0].status).toBe("todo");
   });
+
+  it("applies task.claim: assignee + claim metadata converge, idempotent", () => {
+    const s0 = { columns, tasks: [makeTask("t1")] };
+    const payload = {
+      id: "t1",
+      assignees: [{ id: "u9", name: "Claimer", picture: "p9" }],
+      assigneeIds: ["u9"],
+      assigneeId: "u9",
+      assigneeName: "Claimer",
+      assigneePicture: "p9",
+      claimedById: "u9",
+      claimedByName: "Claimer",
+      claimedAt: "2026-12-27T09:00:00.000Z",
+    };
+    const s1 = applyBoardOpToState(s0, "task.claim", payload, "2026-12-27T09:00:00.000Z");
+    const s2 = applyBoardOpToState(s1, "task.claim", payload, "2026-12-27T09:00:00.000Z");
+    const claimed = s2.tasks[0];
+    expect(claimed.assigneeId).toBe("u9");
+    expect(claimed.assigneeIds).toEqual(["u9"]);
+    expect(claimed.claimedById).toBe("u9");
+    expect(claimed.claimedByName).toBe("Claimer");
+    expect(claimed.claimedAt).toBe("2026-12-27T09:00:00.000Z");
+    expect(claimed.updatedAt).toBe("2026-12-27T09:00:00.000Z");
+    // Other tasks are untouched
+    expect(s0.tasks[0].claimedById).toBeUndefined();
+  });
+
+  it("multi-PIC task.update patch converges assignees across peers", () => {
+    const s0 = { columns, tasks: [makeTask("t1")] };
+    const s1 = applyBoardOpToState(s0, "task.update", {
+      id: "t1",
+      patch: {
+        assignees: [
+          { id: "u1", name: "Budi", picture: "" },
+          { id: "u2", name: "Sinta", picture: "" },
+        ],
+        assigneeIds: ["u1", "u2"],
+        assigneeId: "u1",
+        assigneeName: "Budi",
+        assigneePicture: "",
+      },
+    });
+    expect(s1.tasks[0].assigneeIds).toEqual(["u1", "u2"]);
+    expect(s1.tasks[0].assignees?.map((a) => a.name)).toEqual(["Budi", "Sinta"]);
+  });
 });

@@ -36,6 +36,7 @@ import { setSessionContext } from "@/lib/sessionContext";
 import { hasCompletedTour } from "@/stores/tourStore";
 import { canManageColumns } from "@/lib/permissions";
 import { useTourStore } from "@/stores/tourStore";
+import { nextUnreadChatCount } from "@/lib/chatUnread";
 
 type ConnectionStatus = "offline" | "connecting" | "online" | "reconnecting";
 
@@ -60,7 +61,7 @@ interface GroupStoreState {
   logs: ActivityEntry[];
   unreadChatCount: number;
   rightPanelOpen: boolean;
-  rightPanelTab: "chat" | "logs";
+  rightPanelTab: "chat" | "logs" | "stats";
 
   authDialogOpen: boolean;
   groupManageOpen: boolean;
@@ -106,7 +107,7 @@ interface GroupStoreState {
   sendChatMessage: (text: string) => void;
   markChatRead: () => void;
   setRightPanelOpen: (open: boolean) => void;
-  setRightPanelTab: (tab: "chat" | "logs") => void;
+  setRightPanelTab: (tab: "chat" | "logs" | "stats") => void;
   setAuthDialogOpen: (open: boolean) => void;
   setGroupManageOpen: (open: boolean) => void;
   setCreateGroupOpen: (open: boolean) => void;
@@ -315,9 +316,17 @@ function connectWebSocket(set: (partial: Partial<GroupStoreState>) => void, get:
         if (isActiveGroup) {
           const exists = prev.some((x) => x.id === m.id || (m.clientId && x.clientId === m.clientId));
           const nextList = exists ? prev.map((x) => (x.id === m.id || (m.clientId && x.clientId === m.clientId) ? m : x)) : [...prev, m];
+          const stateNow = get();
           set({
             messages: nextList.slice(-300),
-            unreadChatCount: exists ? get().unreadChatCount : get().rightPanelOpen && get().rightPanelTab === "chat" ? 0 : get().unreadChatCount + (m.userId !== get().user?.id ? 1 : 0),
+            unreadChatCount: nextUnreadChatCount({
+              current: stateNow.unreadChatCount,
+              isActiveGroup,
+              alreadyExists: exists,
+              isOwnMessage: m.userId === stateNow.user?.id,
+              panelOpen: stateNow.rightPanelOpen,
+              panelTab: stateNow.rightPanelTab,
+            }),
           });
         }
         if (m.userId !== get().user?.id && !(get().rightPanelOpen && get().rightPanelTab === "chat" && isActiveGroup)) {

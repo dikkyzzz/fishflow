@@ -4,22 +4,22 @@ import { priorityLabel, useI18n } from "@/i18n";
 
 const CONFIG: Record<Priority, { bar: string; className: string; hex: string }> = {
   high: {
-    bar: "bg-[#d62828]",
-    hex: "#d62828",
+    bar: "bg-red-500",
+    hex: "#ef4444",
     className:
-      "border-[#d62828]/40 bg-[#fff1f0] text-[#b91c1c] dark:border-[#ef4444]/45 dark:bg-[#dc2626]/18 dark:text-[#fca5a5]",
+      "border-red-200 bg-red-50 text-red-700 dark:border-red-500/35 dark:bg-red-500/12 dark:text-red-300",
   },
   medium: {
-    bar: "bg-[#d97706]",
-    hex: "#d97706",
+    bar: "bg-amber-500",
+    hex: "#f59e0b",
     className:
-      "border-[#d97706]/40 bg-[#fffbeb] text-[#92400e] dark:border-[#f59e0b]/45 dark:bg-[#d97706]/18 dark:text-[#fcd34d]",
+      "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-500/35 dark:bg-amber-500/12 dark:text-amber-300",
   },
   low: {
-    bar: "bg-[#0033cc]",
-    hex: "#0033cc",
+    bar: "bg-emerald-500",
+    hex: "#10b981",
     className:
-      "border-[#0033cc]/30 bg-[#eff4ff] text-[#0033cc] dark:border-[#4d79ff]/40 dark:bg-[#0033cc]/20 dark:text-[#9db8ff]",
+      "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/35 dark:bg-emerald-500/12 dark:text-emerald-300",
   },
 };
 

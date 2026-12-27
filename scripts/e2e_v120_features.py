@@ -9,8 +9,9 @@ Checks:
      with invite banner, preview shows group name + staff RoleBadge, 1-click Gabung joins group.
   2. Cold-start `fishflow://join/<VIEWER_CODE>` on a NEW user (not logged in) -> Join panel opens prefilled,
      login via Google from that panel keeps the code, preview shows viewer role, Gabung joins as viewer.
-  3. Staff rule "Ada PIC = hanya komentar; belum ada PIC = Staf bisa geser" enforced in UI + server:
-     - Staff card with PIC (self) has data-can-drag="false" and read-only detail hint + locked status select.
+  3. Staff rule v1.4.0 "Bukan PIC = hanya komentar; belum ada PIC, atau kamu PIC-nya = Staf bisa geser" enforced in UI + server:
+     - Staff card with PIC (self) has data-can-drag="true" and moves via server 200.
+     - Card PIC'd by someone else has data-can-drag="false" + read-only detail hint + locked status select.
      - Unassigned card has data-can-drag="true" for staff and moves via server 200.
   4. Chat role badges: owner & staff & viewer send messages -> every bubble shows matching RoleBadge;
      live promotion updates badges for subsequent rendering (resolved from group.members).
@@ -195,7 +196,7 @@ def run():
             stdout=cloud_log,
             stderr=subprocess.STDOUT,
         )
-        H.wait_until("Cloud /health >= 1.2.0", lambda: str(H.http_status(f"{server_url}/health")[1].get("version", "0")).startswith(("1.2.", "1.3.")), timeout=15)
+        H.wait_until("Cloud /health >= 1.2.0", lambda: str(H.http_status(f"{server_url}/health")[1].get("version", "0")).startswith(("1.2.", "1.3.", "1.4.")), timeout=15)
         print(f"   OK: local cloud server version {H.http_status(f'{server_url}/health')[1].get('version')}")
 
         print("2. Instance A (Budi, owner) signs in and creates group with seeded tasks...")
@@ -277,8 +278,45 @@ def run():
 
         print("4. Owner chat role badge: owner sends chat -> owner badge rendered...")
         open_chat(cdp_a)
+        dismiss_toasts(cdp_a)
         cdp_a.fill_input('[data-testid="chat-input"]', "Selamat datang di Tim BMKG Satu!")
         cdp_a.click_selector('[data-testid="chat-send-button"]')
+
+        def chat_on_server() -> bool:
+            code_m, body_m = H.http_status(f"{server_url}/groups/{group_id}/messages", token=token_a)
+            msgs = (body_m or {}).get("messages") or []
+            return any("Selamat datang" in (m.get("text") or "") for m in msgs)
+
+        # v1.4.0 regression guard: a stray bottom-right toast can swallow the coordinate
+        # click on the send button. Verify delivery on the server; diagnose + retry via JS click.
+        for attempt in range(3):
+            try:
+                H.wait_until("owner message reaches server", chat_on_server, timeout=6)
+                break
+            except AssertionError:
+                diag = cdp_a.eval(
+                    """(() => ({
+                        toasts: [...document.querySelectorAll('[data-sonner-toast]')].map(e => e.innerText.slice(0, 90)),
+                        inputValue: document.querySelector('[data-testid="chat-input"]')?.value ?? null,
+                        listCount: document.querySelectorAll('[data-testid="chat-messages-list"] [data-sender]').length,
+                        dialogOpen: document.querySelectorAll('[role="dialog"]').length,
+                    }))()"""
+                )
+                print(f"   DIAG chat attempt {attempt}: {diag}")
+                cdp_a.screenshot(f"debug-chat-attempt{attempt}.png")
+                cdp_a.eval(
+                    """(() => {
+                        const el = document.querySelector('[data-testid="chat-input"]');
+                        if (!el) return 'no-input';
+                        const proto = el.tagName === 'TEXTAREA' ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
+                        const setter = Object.getOwnPropertyDescriptor(proto, 'value').set;
+                        el.focus();
+                        setter.call(el, 'Selamat datang di Tim BMKG Satu!');
+                        el.dispatchEvent(new Event('input', { bubbles: true }));
+                        document.querySelector('[data-testid="chat-send-button"]')?.click();
+                        return 'resent';
+                    })()"""
+                )
         H.wait_until(
             "owner role badge in chat",
             lambda: cdp_a.eval("document.querySelector('[data-testid=\"chat-messages-list\"] [data-testid=\"role-badge-owner\"]') !== null"),
@@ -411,7 +449,7 @@ def run():
         )
         print("   OK: Second cold-start deep link with stored session prefilled main code -> staff preview -> joined")
 
-        print("7. New staff rule in UI: assign Rahma as PIC on 'Menyusun Laporan Harian' -> Rahma CANNOT drag it...")
+        print("7. v1.4.0 staff rule in UI: Rahma as PIC CAN drag 'Menyusun Laporan Harian'; owner-PIC card stays locked...")
         rahma_user_id = cdp_c.eval(
             "JSON.parse(localStorage.getItem('taskflow.cloud.session.v1') || '{}')?.user?.id || ''"
         )
@@ -426,8 +464,14 @@ def run():
         assert code_asg == 200, f"assign failed: {code_asg} {body_asg}"
 
         H.wait_until(
-            "Rahma sees own PIC card with data-can-drag=false",
-            lambda: cdp_c.eval("document.querySelector('div[aria-label=\"Task: Menyusun Laporan Harian\"]')?.getAttribute('data-can-drag')") == "false",
+            "Rahma sees own PIC card with data-can-drag=true",
+            lambda: cdp_c.eval("document.querySelector('div[aria-label=\"Task: Menyusun Laporan Harian\"]')?.getAttribute('data-can-drag')") == "true",
+            timeout=12,
+        )
+        # Card PIC'd by someone else (owner) stays locked for staff
+        H.wait_until(
+            "Rahma sees owner-PIC card with data-can-drag=false",
+            lambda: cdp_c.eval("document.querySelector('div[aria-label=\"Task: Arsip Dokumentasi Bulanan\"]')?.getAttribute('data-can-drag')") == "false",
             timeout=12,
         )
         # Unassigned card remains draggable by staff
@@ -435,11 +479,11 @@ def run():
             "Rahma sees unassigned card with data-can-drag=true",
             lambda: cdp_c.eval("document.querySelector('div[aria-label=\"Task: Inventarisasi Alat Ukur\"]')?.getAttribute('data-can-drag')") == "true",
         )
-        # Open detail on assigned card via keyboard Enter shortcut on the card (supported by TaskCard)
+        # Open detail on the owner-PIC card via keyboard Enter shortcut on the card (supported by TaskCard)
         cdp_c.eval(
             """(() => {
                 document.querySelectorAll('[data-sonner-toast] button[aria-label]').forEach(b => { try { b.click(); } catch(e){} });
-                const card = document.querySelector('div[aria-label="Task: Menyusun Laporan Harian"]');
+                const card = document.querySelector('div[aria-label="Task: Arsip Dokumentasi Bulanan"]');
                 if (card) {
                     card.focus();
                     card.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }));
@@ -462,34 +506,76 @@ def run():
         cdp_c.call("Input.dispatchKeyEvent", {"type": "keyUp", "key": "Escape", "code": "Escape", "windowsVirtualKeyCode": 27})
         time.sleep(0.4)
 
-        # Server enforcement for PIC task vs unassigned task by Rahma
+        # Server enforcement: own PIC card movable (200), other-PIC card locked (403), unassigned movable (200)
         code_mv_pic, _ = H.http_status(
             f"{server_url}/groups/{group_id}/ops",
             token=token_c,
             method="POST",
             body={"op": "task.move", "payload": {"id": "v120-owned-pic", "status": "in_progress", "position": "a0"}},
         )
-        assert code_mv_pic == 403, f"Staff must NOT move PIC card even own PIC (got {code_mv_pic})"
+        assert code_mv_pic == 200, f"Staff SHOULD move own PIC card (got {code_mv_pic})"
+        code_mv_other, _ = H.http_status(
+            f"{server_url}/groups/{group_id}/ops",
+            token=token_c,
+            method="POST",
+            body={"op": "task.move", "payload": {"id": "v120-low-task", "status": "in_progress", "position": "a2"}},
+        )
+        assert code_mv_other == 403, f"Staff must NOT move a card PIC'd by someone else (got {code_mv_other})"
         code_mv_free, _ = H.http_status(
             f"{server_url}/groups/{group_id}/ops",
             token=token_c,
             method="POST",
-            body={"op": "task.move", "payload": {"id": "v120-free-task", "status": "in_progress", "position": "a0"}},
+            body={"op": "task.move", "payload": {"id": "v120-free-task", "status": "in_progress", "position": "a1"}},
         )
         assert code_mv_free == 200, f"Staff SHOULD move unassigned card (got {code_mv_free})"
         code_cmt, _ = H.http_status(
             f"{server_url}/groups/{group_id}/ops",
             token=token_c,
             method="POST",
-            body={"op": "comment.add", "payload": {"taskId": "v120-owned-pic", "comment": {"text": "Progres laporan 80% — update via komentar"}}},
+            body={"op": "comment.add", "payload": {"taskId": "v120-low-task", "comment": {"text": "Progres laporan 80% — update via komentar"}}},
         )
-        assert code_cmt == 200, f"Staff SHOULD comment on PIC card (got {code_cmt})"
-        print("   OK: Staff UI data-can-drag + detail hint + server 403 PIC / 200 unassigned / 200 comment")
+        assert code_cmt == 200, f"Staff SHOULD comment on other-PIC card (got {code_cmt})"
+        print("   OK: Staff UI data-can-drag + detail hint + server 200 own-PIC / 403 other-PIC / 200 unassigned / 200 comment")
 
         print("8. Chat role badges for staff & owner in Rahma's chat panel...")
         open_chat(cdp_c)
+        dismiss_toasts(cdp_c)
         cdp_c.fill_input('[data-testid="chat-input"]', "Saya sudah tulis progres di komentar tugas ya")
         cdp_c.click_selector('[data-testid="chat-send-button"]')
+
+        def rahma_chat_on_server() -> bool:
+            code_m, body_m = H.http_status(f"{server_url}/groups/{group_id}/messages", token=token_c)
+            msgs = (body_m or {}).get("messages") or []
+            return any("progres di komentar" in (m.get("text") or "") for m in msgs)
+
+        # Toast-swallow guard (same as step 4): verify delivery, retry via JS click.
+        for attempt in range(3):
+            try:
+                H.wait_until("Rahma message reaches server", rahma_chat_on_server, timeout=6)
+                break
+            except AssertionError:
+                diag = cdp_c.eval(
+                    """(() => ({
+                        toasts: [...document.querySelectorAll('[data-sonner-toast]')].map(e => e.innerText.slice(0, 90)),
+                        inputValue: document.querySelector('[data-testid="chat-input"]')?.value ?? null,
+                        listCount: document.querySelectorAll('[data-testid="chat-messages-list"] [data-sender]').length,
+                    }))()"""
+                )
+                print(f"   DIAG rahma chat attempt {attempt}: {diag}")
+                cdp_c.screenshot(f"debug-rahma-chat-attempt{attempt}.png")
+                cdp_c.eval(
+                    """(() => {
+                        const el = document.querySelector('[data-testid="chat-input"]');
+                        if (!el) return 'no-input';
+                        const proto = el.tagName === 'TEXTAREA' ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
+                        const setter = Object.getOwnPropertyDescriptor(proto, 'value').set;
+                        el.focus();
+                        setter.call(el, 'Saya sudah tulis progres di komentar tugas ya');
+                        el.dispatchEvent(new Event('input', { bubbles: true }));
+                        document.querySelector('[data-testid="chat-send-button"]')?.click();
+                        return 'resent';
+                    })()"""
+                )
         H.wait_until(
             "Rahma sees her own staff badge in chat",
             lambda: cdp_c.eval("document.querySelector('[data-testid=\"chat-messages-list\"] [data-testid=\"role-badge-staff\"]') !== null"),

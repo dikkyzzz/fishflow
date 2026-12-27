@@ -49,7 +49,7 @@ export function ProgressSummaryBar({
           transition={{ type: "spring", stiffness: 260, damping: 28 }}
         />
         <motion.div
-          className="h-full bg-blue-500/80"
+          className="h-full bg-amber-400"
           initial={false}
           animate={{
             width: `${summary.total ? (summary.inProgress / summary.total) * 100 : 0}%`,
@@ -64,7 +64,7 @@ export function ProgressSummaryBar({
           {t("progress.todo", { n: summary.todo })}
         </span>
         <span title={t("progress.doingHint")} className="inline-flex items-center gap-1">
-          <span className="h-1.5 w-1.5 rounded-full bg-blue-500" />
+          <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
           {t("progress.doing", { n: summary.inProgress })}
         </span>
         <span title={t("progress.doneHint")} className="inline-flex items-center gap-1">

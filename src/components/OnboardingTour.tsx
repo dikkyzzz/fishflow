@@ -193,7 +193,7 @@ export function OnboardingTour() {
       {hole && (
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute rounded-[10px] ring-2 ring-blue-500 shadow-[0_0_0_4px_rgba(59,130,246,0.2)]"
+          className="pointer-events-none absolute rounded-[10px] ring-2 ring-[#0284c7] shadow-[0_0_0_4px_rgba(2,132,199,0.2)] dark:ring-[#38bdf8]"
           style={{ left: hole.x, top: hole.y, width: hole.w, height: hole.h }}
         />
       )}
@@ -215,7 +215,7 @@ export function OnboardingTour() {
         <div className="flex items-start justify-between gap-2">
           <div className="flex items-center gap-2">
             <FishFlowLogo size={22} className="rounded-md shrink-0" />
-            <span className="text-[11px] font-semibold uppercase tracking-wide text-blue-600 dark:text-blue-400">
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-[#0284c7] dark:text-[#38bdf8]">
               {t("tour.stepCounter", { current: clampedIndex + 1, total: STEPS.length })}
             </span>
           </div>
@@ -239,7 +239,7 @@ export function OnboardingTour() {
             <span
               key={i}
               className={`h-1.5 rounded-full transition-all ${
-                i === clampedIndex ? "w-5 bg-blue-500" : "w-1.5 bg-muted-foreground/30"
+                i === clampedIndex ? "w-5 bg-[#0284c7] dark:bg-[#38bdf8]" : "w-1.5 bg-muted-foreground/30"
               }`}
             />
           ))}

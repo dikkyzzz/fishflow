@@ -1,18 +1,21 @@
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Clock, History, MessageSquare, Send, Trash2, X } from "lucide-react";
+import { Clock, Hand, History, MessageSquare, Send, Trash2, UserCheck, X } from "lucide-react";
 import type { ColumnId, GroupRole, TaskComment } from "@/types";
 import { PERSONAL_GROUP_ID } from "@/types";
 import { useTaskStore } from "@/stores/taskStore";
 import { useSettingsStore } from "@/stores/settingsStore";
 import { useGroupStore } from "@/stores/groupStore";
 import {
+  canClaimTask,
   canCreateTask,
   canDeleteTask,
   canEditTaskField,
   canMoveTask,
   canStaffMoveHere,
+  isTaskPic,
 } from "@/lib/permissions";
+import { getTaskAssignees, hasTaskAssignee, taskAssigneeIds } from "@/lib/assignees";
 import {
   Dialog,
   DialogContent,
@@ -224,7 +227,7 @@ export function TaskCommentsSection({ taskId }: { taskId: string }) {
     <div className="space-y-3" data-testid="task-comments-section" data-tour="task-comments">
       <div className="flex items-center justify-between">
         <p className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-          <MessageSquare className="h-3.5 w-3.5 text-blue-500" />
+          <MessageSquare className="h-3.5 w-3.5 text-[#0284c7] dark:text-[#38bdf8]" />
           {t("dialogs.commentsTitle")}
         </p>
         <span className="text-[11px] text-muted-foreground">
@@ -368,9 +371,16 @@ export function TaskDetailDialog() {
       : [...allowedStatusIds, values.status],
   };
 
+  const assigneeList = getTaskAssignees(task);
+  const claimAllowed = isCloud && canClaimTask(myRole, task) && task.status !== "done";
+  const handleClaim = () => {
+    void useTaskStore.getState().claimTask(task.id);
+  };
+
   const canModifyAnyField =
     editable("title") || editable("description") || canChangeStatus || editable("priority") || editable("deadline") || editable("assignee");
-  const staffCommentOnlyOnAssigned = isCloud && myRole === "staff" && Boolean(task.assigneeId);
+  const staffCommentOnlyOnAssigned =
+    isCloud && myRole === "staff" && hasTaskAssignee(task) && !isTaskPic(user?.id, task);
 
   const buildCleanPatch = () => {
     const patch: Record<string, unknown> = {};
@@ -378,11 +388,12 @@ export function TaskDetailDialog() {
     if (editable("description") && values.description !== task.description) patch.description = values.description;
     if (editable("priority") && values.priority !== task.priority) patch.priority = values.priority;
     if (editable("deadline") && values.deadline !== task.deadline) patch.deadline = values.deadline;
-    if (
-      editable("assignee") &&
-      (values.assigneeId || null) !== (task.assigneeId || null)
-    ) {
-      patch.assigneeId = values.assigneeId || null;
+    if (editable("assignee")) {
+      const prevIds = taskAssigneeIds(task);
+      const nextIds = values.assigneeIds;
+      const changed =
+        prevIds.length !== nextIds.length || nextIds.some((id) => !prevIds.includes(id));
+      if (changed) patch.assigneeIds = nextIds;
     }
     if (
       values.status !== task.status &&
@@ -433,16 +444,58 @@ export function TaskDetailDialog() {
           <div className="flex flex-wrap items-center gap-2 pr-6">
             <PriorityBadge priority={task.priority} />
             <DeadlineBadge deadline={values.deadline} status={values.status} />
-            {task.assigneeName && (
-              <span className="inline-flex items-center gap-1 rounded-md bg-accent px-1.5 py-0.5 text-[11px] font-medium text-foreground">
-                <Avatar name={task.assigneeName} picture={task.assigneePicture || undefined} size={16} />
-                {task.assigneeName}
+            {assigneeList.map((a) => (
+              <span
+                key={a.id}
+                className="inline-flex items-center gap-1 rounded-md bg-accent px-1.5 py-0.5 text-[11px] font-medium text-foreground"
+              >
+                <Avatar name={a.name} picture={a.picture || undefined} size={16} />
+                {a.name}
               </span>
-            )}
+            ))}
           </div>
           <DialogTitle className="sr-only">{t("dialogs.detailTitle")}</DialogTitle>
           <DialogDescription className="sr-only">{t("dialogs.detailDesc")}</DialogDescription>
         </DialogHeader>
+
+        {(task.claimedById || claimAllowed) && (
+          <div
+            className={cn(
+              "flex flex-wrap items-center gap-2 rounded-md border px-2.5 py-2 text-[11px]",
+              task.claimedById
+                ? "border-[#0284c7]/30 bg-[#f0f9ff] text-[#0369a1] dark:border-[#38bdf8]/30 dark:bg-[#0284c7]/12 dark:text-[#7dd3fc]"
+                : "border-border bg-muted/40 text-muted-foreground",
+            )}
+            data-testid={task.claimedById ? "detail-claim-badge" : "detail-claim-banner"}
+          >
+            <UserCheck className="h-3.5 w-3.5 shrink-0" />
+            {task.claimedById ? (
+              <span className="min-w-0 flex-1 leading-relaxed">
+                {task.claimedById === user?.id
+                  ? t("claim.claimedByYou")
+                  : t("claim.claimedBy", { name: task.claimedByName || "" })}
+                {task.claimedAt && (
+                  <span className="ml-1 text-[10px] opacity-75">
+                    • {formatRelativeTimeLocalized(task.claimedAt)}
+                  </span>
+                )}
+              </span>
+            ) : (
+              <span className="min-w-0 flex-1 leading-relaxed">{t("claim.actionDesc")}</span>
+            )}
+            {claimAllowed && !task.claimedById && (
+              <Button
+                type="button"
+                size="sm"
+                className="h-7 shrink-0 text-[11px]"
+                data-testid="detail-claim-button"
+                onClick={handleClaim}
+              >
+                <Hand className="h-3 w-3" /> {t("claim.action")}
+              </Button>
+            )}
+          </div>
+        )}
 
         <form
           onSubmit={(e) => {
@@ -477,7 +530,7 @@ export function TaskDetailDialog() {
               className={cn(
                 "mt-3 rounded-md border px-2.5 py-2 text-[11px] leading-relaxed",
                 staffCommentOnlyOnAssigned
-                  ? "border-[#009900]/30 bg-[#effbf0] text-[#006b00] dark:border-[#22c55e]/30 dark:bg-[#009900]/12 dark:text-[#86efac]"
+                  ? "border-[#0284c7]/30 bg-[#f0f9ff] text-[#0369a1] dark:border-[#38bdf8]/30 dark:bg-[#0284c7]/12 dark:text-[#7dd3fc]"
                   : "border-border bg-muted/50 text-muted-foreground",
               )}
               data-testid="detail-readonly-hint"
