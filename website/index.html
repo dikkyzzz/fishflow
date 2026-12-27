@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>FishFlow — Papan Kanban Desktop untuk Windows</title>
-  <meta name="description" content="FishFlow adalah aplikasi Kanban desktop untuk Windows. Atur tugas sendiri secara offline tanpa login, atau kolaborasi lewat Grup Cloud dengan 4 peran, PIC, komentar progres, dan chat real-time.">
+  <meta name="description" content="FishFlow adalah aplikasi Kanban desktop untuk Windows. Atur tugas sendiri secara offline tanpa login, atau kolaborasi lewat Grup Cloud dengan 4 peran, PIC, komentar progres, bukti penyelesaian wajib, dan chat real-time.">
   <meta name="theme-color" content="#f4f2ec">
   <link rel="canonical" href="https://realfish.biz.id/">
   <link rel="icon" href="/assets/favicon.ico" sizes="any">
@@ -29,7 +29,7 @@
     "applicationCategory": "BusinessApplication",
     "applicationSubCategory": "Kanban and Task Management",
     "description": "Aplikasi Kanban desktop untuk Windows dengan Papan Pribadi offline dan Grup Cloud berbasis 4 peran anggota.",
-    "softwareVersion": "1.2.0",
+    "softwareVersion": "1.3.0",
     "url": "https://realfish.biz.id/",
     "downloadUrl": "https://github.com/dikkyzzz/fishflow/releases/latest",
     "image": "https://realfish.biz.id/assets/icon-512.png",
@@ -47,9 +47,9 @@
   <div class="release-bar">
     <div class="wrap">
       <div>
-        <span class="tag-v">v1.2.0</span>
-        Link undangan 1-klik, tag peran di chat, aturan Staf “ada PIC = komentar saja”, label Prioritas &amp; list biru-hijau baru.
-        <a href="https://github.com/dikkyzzz/fishflow/releases/tag/v1.2.0" rel="noopener">Catatan rilis</a>
+        <span class="tag-v">v1.3.0</span>
+        Bukti Penyelesaian Wajib: tandai tugas Selesai dengan lampiran file/tautan dan komentar hasil kerja — di semua jalur, termasuk seret-lepas.
+        <a href="https://github.com/dikkyzzz/fishflow/releases/tag/v1.3.0" rel="noopener">Catatan rilis</a>
       </div>
       <div class="bar-meta">Windows 10 / 11 · x64 · Gratis</div>
     </div>
@@ -122,7 +122,7 @@
                 <polyline points="7 10 12 15 17 10"></polyline>
                 <line x1="12" y1="15" x2="12" y2="3"></line>
               </svg>
-              Unduh FishFlow v1.2.0
+              Unduh FishFlow v1.3.0
             </a>
             <a class="btn btn-outline" href="#izin">Lihat Aturan Izin</a>
           </div>
@@ -187,7 +187,7 @@
                 </div>
                 <div class="spec-col">
                   <div class="spec-col-head"><span>Selesai</span><span class="spec-col-count">1</span></div>
-                  <div class="spec-card prio-high"><div class="spec-card-title">Rilis FishFlow v1.2.0 untuk Windows</div><div class="spec-card-meta"><span class="spec-due">27 Des</span></div><div class="spec-card-foot"><span class="spec-pic"><span class="avatar-dot">SY</span>Saya</span></div></div>
+                  <div class="spec-card prio-high"><div class="spec-card-title">Rilis FishFlow v1.3.0 untuk Windows</div><div class="spec-card-meta"><span class="spec-due">27 Des</span></div><div class="spec-card-foot"><span class="spec-pic"><span class="avatar-dot">SY</span>Saya</span></div></div>
                 </div>
               </div>
             </div>
@@ -293,7 +293,7 @@
             <button type="button" class="perm-chip" data-cat="board" aria-pressed="false">Kolom &amp; Alur Kerja</button>
             <button type="button" class="perm-chip" data-cat="group" aria-pressed="false">Grup &amp; Undangan</button>
           </div>
-          <div class="perm-count" id="permVisibleCount">Menampilkan 20 dari 20 aturan</div>
+          <div class="perm-count" id="permVisibleCount">Menampilkan 21 dari 21 aturan</div>
         </div>
 
         <div class="role-legend">
@@ -370,6 +370,13 @@
                 <td class="col-viewer"><span class="perm-state perm-no">Tidak</span></td>
               </tr>
               <tr data-cat="task">
+                <th scope="row" class="col-cap">Menandai tugas Selesai dengan bukti &amp; komentar<small>Dialog Bukti Penyelesaian di semua jalur</small></th>
+                <td class="col-owner"><span class="perm-state perm-yes">Ya</span><span class="perm-cell-note">Komentar wajib; lampiran file/tautan wajib bila pengaturan bukti aktif</span></td>
+                <td class="col-lead"><span class="perm-state perm-yes">Ya</span><span class="perm-cell-note">Komentar wajib; lampiran file/tautan wajib bila pengaturan bukti aktif</span></td>
+                <td class="col-staff"><span class="perm-state perm-part">Terbatas</span><span class="perm-cell-note">Hanya tugas tanpa PIC (dan bukan jika Persetujuan Selesai aktif) — tetap wajib komentar + bukti.</span></td>
+                <td class="col-viewer"><span class="perm-state perm-no">Tidak</span></td>
+              </tr>
+              <tr data-cat="task">
                 <th scope="row" class="col-cap">Menetapkan / memindah PIC tugas<small>Dari daftar anggota grup</small></th>
                 <td class="col-owner"><span class="perm-state perm-yes">Ya</span></td>
                 <td class="col-lead"><span class="perm-state perm-yes">Ya</span></td>
@@ -424,8 +431,8 @@
               </tr>
               <tr data-cat="board">
                 <th scope="row" class="col-cap">Persetujuan pindah ke Selesai<small>Pengaturan <code>requireDoneApproval</code> (default: nonaktif)</small></th>
-                <td class="col-owner"><span class="perm-state perm-yes">Ya</span><span class="perm-cell-note">Bisa aktifkan / nonaktifkan dan bebas memindahkan tugas ke Selesai</span></td>
-                <td class="col-lead"><span class="perm-state perm-yes">Ya</span><span class="perm-cell-note">Bisa aktifkan / nonaktifkan dan bebas memindahkan tugas ke Selesai</span></td>
+                <td class="col-owner"><span class="perm-state perm-yes">Ya</span><span class="perm-cell-note">Juga mengatur <code>requireDoneProof</code> (default aktif). Bebas memindahkan tugas ke Selesai dengan bukti.</span></td>
+                <td class="col-lead"><span class="perm-state perm-yes">Ya</span><span class="perm-cell-note">Juga mengatur <code>requireDoneProof</code> (default aktif). Bebas memindahkan tugas ke Selesai dengan bukti.</span></td>
                 <td class="col-staff"><span class="perm-state perm-part">Ikut aturan</span><span class="perm-cell-note">Jika aktif, Staf tidak bisa memindahkan tugas ke Selesai — tetapi <code>todo ↔ in_progress</code> tetap boleh.</span></td>
                 <td class="col-viewer"><span class="perm-state perm-no">Tidak</span><span class="perm-cell-note">Tidak bisa mengubah pengaturan</span></td>
               </tr>
@@ -596,6 +603,16 @@
               Antarmuka menggunakan Bahasa Indonesia secara default dan bisa diganti ke <strong>English</strong> di Pengaturan. Tersedia tema terang, gelap, atau mengikuti tema Windows, lengkap dengan peringatan notifikasi tenggat waktu.
             </p>
           </div>
+          <div class="ledger-row">
+            <div class="ledger-idx">08</div>
+            <div class="ledger-title">
+              <h3>Bukti Penyelesaian Tugas Wajib</h3>
+              <span>Selesai harus bisa dibuktikan</span>
+            </div>
+            <p class="ledger-body">
+              Setiap upaya memindahkan tugas ke kolom Selesai — lewat checkbox kartu, menu <strong>...</strong>, dropdown Status, maupun seret-lepas — membuka dialog <strong>Selesaikan Tugas dengan Bukti</strong>. Komentar hasil kerja selalu wajib, ditambah lampiran <strong>file</strong> (maks. 3 file, masing-masing ≤ 2 MB) atau <strong>tautan</strong> http/https bila pengaturan <em>Wajib bukti &amp; komentar saat Selesai</em> aktif (default). Bukti tampil di kartu dan dialog detail sehingga anggota tim bisa melihat atau mengunduhnya. Di Papan Pribadi, bukti tersimpan di database lokal dan tetap ada setelah aplikasi dibuka ulang.
+            </p>
+          </div>
         </div>
       </div>
     </section>
@@ -641,7 +658,7 @@
           </div>
 
           <div class="dl-specs">
-            <div><span>Versi rilis</span><strong class="mono">v1.2.0 (Latest)</strong></div>
+            <div><span>Versi rilis</span><strong class="mono">v1.3.0 (Latest)</strong></div>
             <div><span>Sistem operasi</span><strong>Windows 10 / 11 (x64)</strong></div>
             <div><span>Runtime</span><strong>WebView2 (bawaan Windows)</strong></div>
           </div>
@@ -652,10 +669,10 @@
             <div class="pkg-item is-featured">
               <div>
                 <div class="pkg-name">Installer (Disarankan)</div>
-                <div class="pkg-file">FishFlow_1.2.0_x64-setup.exe · 2,58 MB</div>
-                <div class="pkg-desc">Memasang shortcut Start Menu &amp; protokol <code>fishflow://</code> untuk link undangan. Update tidak menghapus tugas lama Anda.</div>
+                <div class="pkg-file">FishFlow_1.3.0_x64-setup.exe · 2,59 MB</div>
+                <div class="pkg-desc">Memasang shortcut Start Menu &amp; protokol <code>fishflow://</code> untuk link undangan. Update tidak menghapus tugas lama Anda. Semua anggota tim sebaiknya memperbarui ke v1.3.0.</div>
               </div>
-              <a class="btn btn-ocean" href="https://github.com/dikkyzzz/fishflow/releases/download/v1.2.0/FishFlow_1.2.0_x64-setup.exe">
+              <a class="btn btn-ocean" href="https://github.com/dikkyzzz/fishflow/releases/download/v1.3.0/FishFlow_1.3.0_x64-setup.exe">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
                   <polyline points="7 10 12 15 17 10"></polyline>
@@ -668,10 +685,10 @@
             <div class="pkg-item">
               <div>
                 <div class="pkg-name">Versi Portable</div>
-                <div class="pkg-file">fishflow-portable.exe · 5,90 MB</div>
+                <div class="pkg-file">fishflow-portable.exe · 5,92 MB</div>
                 <div class="pkg-desc">Langsung dijalankan dari folder mana pun tanpa proses instalasi.</div>
               </div>
-              <a class="btn btn-dark-outline" href="https://github.com/dikkyzzz/fishflow/releases/download/v1.2.0/fishflow-portable.exe">Unduh Portable</a>
+              <a class="btn btn-dark-outline" href="https://github.com/dikkyzzz/fishflow/releases/download/v1.3.0/fishflow-portable.exe">Unduh Portable</a>
             </div>
           </div>
 
@@ -724,11 +741,11 @@
       </div>
       <div class="footer-bottom">
         <span>© 2026 FishFlow · realfish.biz.id</span>
-        <span>v1.2.0 · Windows 10 &amp; 11</span>
+        <span>v1.3.0 · Windows 10 &amp; 11</span>
       </div>
     </div>
   </footer>
 
-  <script src="/script.js?v=3" defer></script>
+  <script src="/script.js?v=4" defer></script>
 </body>
 </html>

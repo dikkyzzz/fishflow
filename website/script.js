@@ -96,7 +96,7 @@
           {
             title: "Selesai",
             tasks: [
-              { id: "c6", title: "Rilis FishFlow v1.2.0 untuk Windows", prio: "high", due: "27 Des", pic: { name: "Saya", initials: "SY", cls: "" }, comments: 5 }
+              { id: "c6", title: "Rilis FishFlow v1.3.0 untuk Windows", prio: "high", due: "27 Des", pic: { name: "Saya", initials: "SY", cls: "" }, comments: 5 }
             ]
           }
         ]
