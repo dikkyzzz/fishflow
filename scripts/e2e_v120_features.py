@@ -195,8 +195,8 @@ def run():
             stdout=cloud_log,
             stderr=subprocess.STDOUT,
         )
-        H.wait_until("Cloud /health 1.2.0", lambda: H.http_status(f"{server_url}/health")[1].get("version") == "1.2.0", timeout=15)
-        print("   OK: local cloud server version 1.2.0")
+        H.wait_until("Cloud /health >= 1.2.0", lambda: str(H.http_status(f"{server_url}/health")[1].get("version", "0")).startswith(("1.2.", "1.3.")), timeout=15)
+        print(f"   OK: local cloud server version {H.http_status(f'{server_url}/health')[1].get('version')}")
 
         print("2. Instance A (Budi, owner) signs in and creates group with seeded tasks...")
         proc_a, cdp_a = H.launch_app(H.WORK / "inst-a", port_a, f"{mock_base}/authorize/budi", "Budi(A)")

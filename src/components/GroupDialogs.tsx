@@ -532,21 +532,37 @@ export function GroupManageDialog() {
             </div>
           )}
 
-          {/* Done approval workflow (owner/lead) */}
+          {/* Done approval & completion proof workflow (owner/lead) */}
           {canManageGroupWorkflow(myRole) && (
-            <div className="flex items-center justify-between gap-4 rounded-xl border border-border bg-card px-3.5 py-3">
-              <div className="min-w-0">
-                <p className="text-xs font-semibold text-foreground">{t("group.requireDoneApproval")}</p>
-                <p className="text-[11px] text-muted-foreground mt-0.5 leading-snug">
-                  {t("group.requireDoneApprovalDesc")}
-                </p>
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-4 rounded-md border border-border bg-card px-3.5 py-3">
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-foreground">{t("group.requireDoneProof")}</p>
+                  <p className="text-[11px] text-muted-foreground mt-0.5 leading-snug">
+                    {t("group.requireDoneProofDesc")}
+                  </p>
+                </div>
+                <Switch
+                  checked={group.requireDoneProof !== false}
+                  onCheckedChange={(v) => void updateGroupSettings(group.id, { requireDoneProof: v })}
+                  aria-label={t("group.requireDoneProof")}
+                  data-testid="require-done-proof-switch"
+                />
               </div>
-              <Switch
-                checked={Boolean(group.requireDoneApproval)}
-                onCheckedChange={(v) => void updateGroupSettings(group.id, { requireDoneApproval: v })}
-                aria-label={t("group.requireDoneApproval")}
-                data-testid="require-done-approval-switch"
-              />
+              <div className="flex items-center justify-between gap-4 rounded-md border border-border bg-card px-3.5 py-3">
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-foreground">{t("group.requireDoneApproval")}</p>
+                  <p className="text-[11px] text-muted-foreground mt-0.5 leading-snug">
+                    {t("group.requireDoneApprovalDesc")}
+                  </p>
+                </div>
+                <Switch
+                  checked={Boolean(group.requireDoneApproval)}
+                  onCheckedChange={(v) => void updateGroupSettings(group.id, { requireDoneApproval: v })}
+                  aria-label={t("group.requireDoneApproval")}
+                  data-testid="require-done-approval-switch"
+                />
+              </div>
             </div>
           )}
 

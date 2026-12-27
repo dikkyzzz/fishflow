@@ -172,6 +172,9 @@ export function KanbanBoard({
         onPermissionDenied: (message) => {
           toast.error(message || translate("perm.permStaffPicOnly"), { id: "board-perm-denied" });
         },
+        onCompleteTaskRequested: (taskId, indexInDoneOthers) => {
+          useSettingsStore.getState().openCompleteTask(taskId, indexInDoneOthers);
+        },
       }),
     [],
   );
@@ -282,7 +285,7 @@ export function KanbanBoard({
       await useTaskStore.getState().createTask({
         title: `${original.title} ${translate("card.copySuffix")}`.slice(0, 200),
         description: original.description,
-        status: original.status,
+        status: original.status === "done" ? "todo" : original.status,
         priority: original.priority,
         deadline: original.deadline,
       });

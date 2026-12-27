@@ -30,6 +30,9 @@ interface UiModalState {
   newTaskColumn: ColumnId | null;
   editingTaskId: string | null;
   deletingTaskId: string | null;
+  completingTaskId: string | null;
+  /** Optional drop position index among siblings excluding active task when completing via drag-drop */
+  completingDropIndex: number | null;
 }
 
 interface SettingsStoreState {
@@ -63,6 +66,8 @@ interface SettingsStoreState {
   closeEditTask: () => void;
   openDeleteTask: (taskId: string) => void;
   closeDeleteTask: () => void;
+  openCompleteTask: (taskId: string, dropIndexInOthers?: number | null) => void;
+  closeCompleteTask: () => void;
 }
 
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
@@ -94,6 +99,8 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
     newTaskColumn: null,
     editingTaskId: null,
     deletingTaskId: null,
+    completingTaskId: null,
+    completingDropIndex: null,
   },
   hydrated: false,
   startupError: null,
@@ -239,17 +246,48 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
 
   openNewTask: (column = null) =>
     set((s) => ({
-      ui: { ...s.ui, newTaskOpen: true, newTaskColumn: column ?? null, editingTaskId: null },
+      ui: {
+        ...s.ui,
+        newTaskOpen: true,
+        newTaskColumn: column ?? null,
+        editingTaskId: null,
+        completingTaskId: null,
+        completingDropIndex: null,
+      },
     })),
   closeNewTask: () =>
     set((s) => ({ ui: { ...s.ui, newTaskOpen: false, newTaskColumn: null } })),
 
   openEditTask: (taskId) =>
-    set((s) => ({ ui: { ...s.ui, editingTaskId: taskId, newTaskOpen: false } })),
+    set((s) => ({
+      ui: {
+        ...s.ui,
+        editingTaskId: taskId,
+        newTaskOpen: false,
+        completingTaskId: null,
+        completingDropIndex: null,
+      },
+    })),
   closeEditTask: () => set((s) => ({ ui: { ...s.ui, editingTaskId: null } })),
 
-  openDeleteTask: (taskId) => set((s) => ({ ui: { ...s.ui, deletingTaskId: taskId } })),
+  openDeleteTask: (taskId) =>
+    set((s) => ({ ui: { ...s.ui, deletingTaskId: taskId, completingTaskId: null, completingDropIndex: null } })),
   closeDeleteTask: () => set((s) => ({ ui: { ...s.ui, deletingTaskId: null } })),
+
+  openCompleteTask: (taskId, dropIndexInOthers = null) =>
+    set((s) => ({
+      ui: {
+        ...s.ui,
+        completingTaskId: taskId,
+        completingDropIndex: dropIndexInOthers,
+        editingTaskId: null,
+        deletingTaskId: null,
+      },
+    })),
+  closeCompleteTask: () =>
+    set((s) => ({
+      ui: { ...s.ui, completingTaskId: null, completingDropIndex: null },
+    })),
 }));
 
 export { onExternalAlwaysOnTopChange } from "@/desktop/window";

@@ -168,6 +168,8 @@ interface TaskFormFieldsProps {
   locks?: TaskFieldLocks;
   isCloud?: boolean;
   members?: Array<{ id: string; name: string }>;
+  /** Intercept selecting "Selesai" so caller opens the mandatory proof dialog instead */
+  onRequestComplete?: () => void;
 }
 
 export function TaskFormFields({
@@ -178,6 +180,7 @@ export function TaskFormFields({
   locks,
   isCloud = false,
   members = [],
+  onRequestComplete,
 }: TaskFormFieldsProps) {
   const { t, lang } = useI18n();
   const [titleError, setTitleError] = useState<string | null>(null);
@@ -231,8 +234,18 @@ export function TaskFormFields({
       <div className="grid grid-cols-2 gap-3">
         <div className="space-y-1.5">
           <Label>{t("taskForm.status")}</Label>
-          <Select value={values.status} onValueChange={(v) => onChange({ status: v as ColumnId })} disabled={locks?.status}>
-            <SelectTrigger aria-label="Task status">
+          <Select
+            value={values.status}
+            onValueChange={(v) => {
+              if (v === "done" && values.status !== "done" && onRequestComplete) {
+                onRequestComplete();
+                return;
+              }
+              onChange({ status: v as ColumnId });
+            }}
+            disabled={locks?.status}
+          >
+            <SelectTrigger aria-label="Task status" data-testid="task-status-select">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>

@@ -2,7 +2,7 @@ import { memo } from "react";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { motion } from "framer-motion";
-import { Check, Copy, Eye, MessageSquare, MoreHorizontal, Trash2 } from "lucide-react";
+import { Check, Copy, Eye, MessageSquare, MoreHorizontal, ShieldCheck, Trash2 } from "lucide-react";
 import type { ColumnId, GroupRole, Task } from "@/types";
 import { cn } from "@/lib/utils";
 import { columnLabelById, priorityLabel, useI18n } from "@/i18n";
@@ -180,6 +180,13 @@ export function TaskCardVisual({
                     {t("card.priorityWithValue", { p: priorityLabel(task.priority, "short") })}
                   </span>
                   <DeadlineBadge deadline={task.deadline} status={task.status} now={now} compact tiny />
+                  {isDone && task.completionProof && (
+                    <ShieldCheck
+                      className="h-3 w-3 shrink-0 text-[#009900] dark:text-[#4ade80]"
+                      aria-label={t("proof.cardTitle")}
+                      data-testid="card-proof-badge"
+                    />
+                  )}
                   {task.assigneeName && (
                     <span title={task.assigneeName} className="shrink-0">
                       <Avatar name={task.assigneeName} picture={task.assigneePicture || undefined} size={15} />
@@ -241,6 +248,15 @@ export function TaskCardVisual({
                   {commentCount > 0 && (
                     <span className="inline-flex items-center gap-0.5 text-[10px] text-muted-foreground" title={t("card.commentsCount", { n: commentCount })}>
                       <MessageSquare className="h-2.5 w-2.5" /> {commentCount}
+                    </span>
+                  )}
+                  {isDone && task.completionProof && (
+                    <span
+                      className="inline-flex shrink-0 items-center gap-0.5 rounded bg-[#009900]/12 px-1 py-px text-[10px] font-semibold text-[#007700] dark:bg-[#009900]/20 dark:text-[#4ade80]"
+                      title={t("proof.cardTitle")}
+                      data-testid="card-proof-badge"
+                    >
+                      <ShieldCheck className="h-2.5 w-2.5" />
                     </span>
                   )}
                 </div>

@@ -91,7 +91,10 @@ interface GroupStoreState {
   regenerateInviteCode: (groupId: string, kind?: "main" | "viewer") => Promise<void>;
   updateMemberRole: (groupId: string, userId: string, role: "lead" | "staff" | "viewer") => Promise<boolean>;
   transferOwnership: (groupId: string, userId: string) => Promise<boolean>;
-  updateGroupSettings: (groupId: string, settings: { requireDoneApproval: boolean }) => Promise<boolean>;
+  updateGroupSettings: (
+    groupId: string,
+    settings: { requireDoneApproval?: boolean; requireDoneProof?: boolean },
+  ) => Promise<boolean>;
   removeMember: (groupId: string, userId: string) => Promise<void>;
   leaveGroup: (groupId: string) => Promise<void>;
   deleteGroup: (groupId: string) => Promise<void>;
@@ -472,6 +475,29 @@ function connectWebSocket(set: (partial: Partial<GroupStoreState>) => void, get:
   socket.onerror = () => {
     // handled by onclose
   };
+}
+
+/**
+ * Synchronous REST board-op transport: resolves after server persisted the op (and broadcasts WS echo),
+ * or throws CloudApiError with the exact server message on rejection (403/400). Caller handles rollback/UI.
+ */
+async function sendBoardOpSyncHttp(
+  get: () => GroupStoreState,
+  op: BoardOpName,
+  payload: Record<string, unknown>,
+): Promise<boolean> {
+  const { activeGroupId, token, serverUrl } = get();
+  if (activeGroupId === PERSONAL_GROUP_ID || !token) throw new Error("Sesi grup tidak aktif");
+  const clientId = getOrCreateClientInstanceId();
+  const mutationId = createId();
+  const res = await cloudApi.postOp(serverUrl, token, activeGroupId, op, payload, clientId, mutationId, 45_000);
+  if (res.board) {
+    useGroupStore.setState({ revision: res.board.revision });
+    if (Array.isArray(res.board.columns) && Array.isArray(res.board.tasks)) {
+      applyBoardFromServer(res.board.columns, res.board.tasks);
+    }
+  }
+  return true;
 }
 
 async function sendBoardOpViaTransport(
@@ -1018,6 +1044,7 @@ export const useGroupStore = create<GroupStoreState>((set, get) => ({
         groupId,
         clientId,
         sendOp: (op, payload) => sendBoardOpViaTransport(get, op, payload),
+        sendOpSync: (op, payload) => sendBoardOpSyncHttp(get, op, payload),
         fetchFullBoard: () => cloudApi.getBoard(serverUrl, token, groupId),
       });
 

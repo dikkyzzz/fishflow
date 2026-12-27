@@ -46,6 +46,7 @@ import { formatRelativeTimeLocalized, useI18n } from "@/i18n";
 import { DeadlineBadge } from "@/components/DeadlineBadge";
 import { PriorityBadge } from "@/components/PriorityBadge";
 import { Avatar } from "@/components/Avatar";
+import { CompletionProofCard } from "@/components/CompleteTaskDialog";
 
 function useCloudContext() {
   const activeGroupId = useGroupStore((s) => s.activeGroupId);
@@ -69,6 +70,7 @@ export function NewTaskDialog() {
   const defaultPriority = useSettingsStore((s) => s.settings.defaultPriority);
   const closeNewTask = useSettingsStore((s) => s.closeNewTask);
   const { isCloud, myRole, user, members, requireDoneApproval } = useCloudContext();
+  const openCompleteTask = useSettingsStore((s) => s.openCompleteTask);
 
   const [values, setValues] = useState<TaskFormValues>(() =>
     emptyTaskValues(defaultColumn ?? "todo", defaultPriority),
@@ -99,7 +101,10 @@ export function NewTaskDialog() {
     }
     setSubmitting(true);
     try {
-      await useTaskStore.getState().createTask(values);
+      await useTaskStore.getState().createTask({
+        ...values,
+        status: values.status === "done" ? "todo" : values.status,
+      });
       toast.success(t("dialogs.taskCreated"), { description: values.title.trim() });
       closeNewTask();
     } catch {
@@ -137,6 +142,19 @@ export function NewTaskDialog() {
             locks={locks}
             isCloud={isCloud}
             members={members}
+            onRequestComplete={() => {
+              // New task: create it in its non-done column first, then open mandatory proof dialog.
+              void (async () => {
+                if (!values.title.trim()) {
+                  toast.error(t("taskForm.titleRequired"));
+                  return;
+                }
+                const created = await useTaskStore.getState().createTask({ ...values, status: values.status === "done" ? "todo" : values.status });
+                toast.success(t("dialogs.taskCreated"), { description: created.title });
+                closeNewTask();
+                openCompleteTask(created.id);
+              })();
+            }}
           />
 
           <DialogFooter className="mt-6">
@@ -306,7 +324,7 @@ export function TaskDetailDialog() {
   const closeEditTask = useSettingsStore((s) => s.closeEditTask);
   const openDeleteTask = useSettingsStore((s) => s.openDeleteTask);
   const tasks = useTaskStore((s) => s.tasks);
-  const { isCloud, myRole, user, requireDoneApproval, members } = useCloudContext();
+  const { isCloud, group, myRole, user, requireDoneApproval, members } = useCloudContext();
 
   const task = tasks.find((t) => t.id === editingTaskId) ?? null;
   const [values, setValues] = useState<TaskFormValues>(emptyTaskValues());
@@ -368,6 +386,7 @@ export function TaskDetailDialog() {
     }
     if (
       values.status !== task.status &&
+      values.status !== "done" &&
       (!isCloud || canMoveTask(myRole, user?.id, task, values.status, requireDoneApproval))
     ) {
       patch.status = values.status;
@@ -441,6 +460,16 @@ export function TaskDetailDialog() {
             locks={locks}
             isCloud={isCloud}
             members={members}
+            onRequestComplete={() => {
+              // Close detail first so Radix focus/pointer-events never stack, flush non-status edits, open proof dialog.
+              const patch = buildCleanPatch();
+              delete patch.status;
+              closeEditTask();
+              if (Object.keys(patch).length > 0) {
+                void useTaskStore.getState().updateTask(task.id, patch);
+              }
+              useSettingsStore.getState().openCompleteTask(task.id);
+            }}
           />
 
           {!canModifyAnyField && isCloud && (
@@ -455,6 +484,18 @@ export function TaskDetailDialog() {
             >
               {staffCommentOnlyOnAssigned ? t("dialogs.commentOnlyStaffHint") : t("dialogs.readOnlyHint")}
             </p>
+          )}
+
+          {task.completionProof && (
+            <CompletionProofCard
+              proof={task.completionProof}
+              isCloud={isCloud}
+              groupId={group?.id}
+              canEditProof={
+                !isCloud || (myRole === "owner" || myRole === "lead")
+              }
+              onEditProof={() => useSettingsStore.getState().openCompleteTask(task.id)}
+            />
           )}
 
           <Separator className="my-4" />

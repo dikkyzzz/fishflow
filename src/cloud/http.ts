@@ -130,6 +130,7 @@ export const cloudApi = {
     payload: Record<string, unknown>,
     originClientId: string,
     clientMutationId?: string,
+    timeoutMs?: number,
   ) =>
     request<{ ok: boolean; board: { columns: Column[]; tasks: Task[]; revision: number } }>(
       baseUrl,
@@ -138,6 +139,7 @@ export const cloudApi = {
         method: "POST",
         token,
         body: { op, payload, originClientId, clientMutationId },
+        timeoutMs: timeoutMs ?? 12_000,
       },
     ),
 
@@ -218,7 +220,7 @@ export const cloudApi = {
     baseUrl: string,
     token: string,
     groupId: string,
-    settings: { requireDoneApproval: boolean },
+    settings: { requireDoneApproval?: boolean; requireDoneProof?: boolean },
   ) =>
     request<{ group: CloudGroup }>(baseUrl, `/groups/${encodeURIComponent(groupId)}/settings`, {
       method: "POST",

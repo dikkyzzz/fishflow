@@ -460,9 +460,10 @@ test("Legacy SQLite migration upgrades editor -> lead and adds group columns wit
       roles.map((r) => r.role),
       ["owner", "lead"],
     );
-    const g = migrated.prepare("SELECT name, require_done_approval, viewer_code FROM groups WHERE id = 'g1'").get();
+    const g = migrated.prepare("SELECT name, require_done_approval, viewer_code, require_done_proof FROM groups WHERE id = 'g1'").get();
     assert.equal(g.name, "Legacy Team");
     assert.equal(g.require_done_approval, 0);
+    assert.equal(g.require_done_proof, 1, "Legacy groups default to requiring completion proof after upgrade");
     migrated.close();
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -734,10 +735,18 @@ test("Full role matrix enforced on server (HTTP + WS): PIC, comments, viewer, ki
     })).status,
     200,
   );
+  // v1.3.0: moving to Done without proof is rejected even for lead while requireDoneProof defaults ON
   assert.equal(
     (await api("POST", `/groups/${groupId}/ops`, lead.token, {
       op: "task.move",
       payload: { id: "pic-task-1", status: "done", position: "a1" },
+    })).status,
+    400,
+  );
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/ops`, lead.token, {
+      op: "task.complete",
+      payload: { id: "pic-task-1", linkUrl: "https://example.com/bukti", comment: "Sudah disetujui Ketua Tim" },
     })).status,
     200,
   );
@@ -793,4 +802,299 @@ test("Full role matrix enforced on server (HTTP + WS): PIC, comments, viewer, ki
   board = (await api("GET", `/groups/${groupId}/board`, lead.token)).body;
   const leaveTask = board.tasks.find((t) => t.id === "leave-task");
   assert.equal(leaveTask.assigneeId, null);
+});
+
+test("v1.3.0 Mandatory Completion Proof: atomic task.complete, proof files ACL, role gates & anti-spoofing", async () => {
+  const owner = await loginAs("proof-owner", "Pemilik Bukti");
+  const staff = await loginAs("proof-staff", "Staf Bukti");
+  const outsider = await loginAs("proof-outsider", "Orang Luar");
+  const viewer = await loginAs("proof-viewer", "Pengamat Bukti");
+
+  assert.equal((await api("GET", "/health")).body.version, "1.3.0");
+
+  const created = await api("POST", "/groups", owner.token, { name: "Tim Bukti Wajib" });
+  assert.equal(created.status, 201);
+  const groupId = created.body.group.id;
+  assert.equal(created.body.group.requireDoneProof, true, "requireDoneProof defaults to true");
+
+  await api("POST", "/groups/join", staff.token, { code: created.body.group.code });
+  const viewerCode = created.body.group.viewerCode;
+  await api("POST", "/groups/join", viewer.token, { code: viewerCode });
+
+  // Staff cannot toggle requireDoneProof
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/settings`, staff.token, { requireDoneProof: false })).status,
+    403,
+  );
+
+  // Create an unassigned task and a PIC task assigned to staff
+  const mkTask = (id, assigneeId = null) => ({
+    id,
+    title: `Tugas ${id}`,
+    description: "",
+    status: "todo",
+    priority: "high",
+    deadline: null,
+    position: id === "t-free" ? "a0" : "a1",
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    completedAt: null,
+    assigneeId,
+  });
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/ops`, owner.token, {
+      op: "task.create",
+      payload: { task: { ...mkTask("t-free"), assigneeId: null } },
+    })).status,
+    200,
+  );
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/ops`, owner.token, {
+      op: "task.create",
+      payload: { task: mkTask("t-pic", staff.user.id) },
+    })).status,
+    200,
+  );
+
+  // 1. All non-complete routes to Done are rejected while requireDoneProof is ON
+  for (const [op, payload] of [
+    ["task.update", { id: "t-free", patch: { status: "done" } }],
+    ["task.move", { id: "t-free", status: "done", position: "a5" }],
+    ["tasks.batchMove", { updates: [{ id: "t-free", status: "done", position: "a5" }] }],
+  ]) {
+    const r = await api("POST", `/groups/${groupId}/ops`, owner.token, { op, payload });
+    assert.equal(r.status, 400, `${op} to Done must be rejected without task.complete`);
+  }
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/ops`, owner.token, {
+      op: "task.create",
+      payload: { task: { ...mkTask("t-direct-done"), status: "done" } },
+    })).status,
+    400,
+    "Creating directly in Done must be rejected when proof is required",
+  );
+
+  // 2. task.complete without comment OR without proof is rejected (400)
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/ops`, owner.token, {
+      op: "task.complete",
+      payload: { id: "t-free", linkUrl: "https://example.com/a", comment: "   " },
+    })).status,
+    400,
+  );
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/ops`, owner.token, {
+      op: "task.complete",
+      payload: { id: "t-free", comment: "Sudah selesai tapi tanpa lampiran" },
+    })).status,
+    400,
+  );
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/ops`, owner.token, {
+      op: "task.complete",
+      payload: { id: "t-free", linkUrl: "javascript:alert(1)", comment: "Link jahat" },
+    })).status,
+    400,
+  );
+
+  // 3. Staff CAN complete UNASSIGNED task with link + file + comment; identity spoofing ignored
+  const fileBytes = Buffer.from("BUKTI SCREENSHOT PDF DUMMY CONTENT");
+  const b64 = fileBytes.toString("base64");
+  const okComplete = await api("POST", `/groups/${groupId}/ops`, staff.token, {
+    op: "task.complete",
+    payload: {
+      id: "t-free",
+      linkUrl: "realfish.biz.id/laporan",
+      comment: "Laporan sudah saya kerjakan dan unggah.",
+      files: [{ name: "../bukti<hack>.txt", mime: "text/plain", dataBase64: b64 }],
+      commentId: "cm-proof-idem-1",
+      userId: owner.user.id,
+      userName: "Palsu Pemilik",
+      completionProof: { comment: "palsu", completedByName: "Palsu" },
+    },
+  });
+  assert.equal(okComplete.status, 200, JSON.stringify(okComplete.body));
+  const boardAfter = okComplete.body.board;
+  const doneTask = boardAfter.tasks.find((t) => t.id === "t-free");
+  assert.equal(doneTask.status, "done");
+  assert.ok(doneTask.completedAt);
+  assert.equal(doneTask.completionProof.url, "https://realfish.biz.id/laporan");
+  assert.equal(doneTask.completionProof.completedById, staff.user.id, "completedById comes from session, not payload");
+  assert.equal(doneTask.completionProof.completedByName, "Staf Bukti");
+  assert.equal(doneTask.completionProof.files.length, 1);
+  assert.equal(doneTask.completionProof.files[0].name, ".._bukti_hack_.txt", "file name sanitized");
+  assert.ok(!("dataBase64" in doneTask.completionProof.files[0]), "file bytes never stored in board JSON");
+  const proofComment = doneTask.comments.find((c) => c.id === "cm-proof-idem-1");
+  assert.ok(proofComment, "comment mirrored into task comments");
+  assert.equal(proofComment.userId, staff.user.id);
+  assert.equal(proofComment.userName, "Staf Bukti");
+  assert.equal(proofComment.text, "Laporan sudah saya kerjakan dan unggah.");
+
+  // Server-authored activity log mentions proof
+  const logs = (await api("GET", `/groups/${groupId}/logs`, owner.token)).body.entries;
+  const completeLog = logs.find((l) => l.action === "board.task.complete");
+  assert.ok(completeLog, "task.complete activity log recorded");
+  assert.ok(completeLog.summary.includes("link bukti"), "summary mentions link proof");
+
+  // 4. Idempotent replay with same commentId does NOT duplicate comment or files
+  const replay = await api("POST", `/groups/${groupId}/ops`, staff.token, {
+    op: "task.complete",
+    payload: {
+      id: "t-free",
+      linkUrl: "https://realfish.biz.id/laporan",
+      comment: "Laporan sudah saya kerjakan dan unggah.",
+      files: [{ name: "bukti.txt", mime: "text/plain", dataBase64: b64 }],
+      commentId: "cm-proof-idem-1",
+    },
+  });
+  assert.equal(replay.status, 200);
+  const replayedTask = replay.body.board.tasks.find((t) => t.id === "t-free");
+  assert.equal(replayedTask.comments.filter((c) => c.id === "cm-proof-idem-1").length, 1);
+
+  // 5. Proof file download: group members OK (exact bytes), outsider & unauthenticated rejected
+  const fileRef = doneTask.completionProof.files[0];
+  const dlMember = await fetch(`${baseUrl}/groups/${groupId}/proof-files/${fileRef.id}`, {
+    headers: { Authorization: `Bearer ${owner.token}` },
+  });
+  assert.equal(dlMember.status, 200);
+  assert.equal(Buffer.from(await dlMember.arrayBuffer()).toString(), fileBytes.toString());
+  assert.equal(
+    (await fetch(`${baseUrl}/groups/${groupId}/proof-files/${fileRef.id}`, {
+      headers: { Authorization: `Bearer ${outsider.token}` },
+    })).status,
+    403,
+  );
+  assert.equal((await fetch(`${baseUrl}/groups/${groupId}/proof-files/${fileRef.id}`)).status, 401);
+
+  // 6. Staff STILL cannot complete task that HAS a PIC (role matrix preserved)
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/ops`, staff.token, {
+      op: "task.complete",
+      payload: { id: "t-pic", linkUrl: "https://example.com/x", comment: "coba" },
+    })).status,
+    403,
+    "Staff cannot complete a PIC task even with proof",
+  );
+  // Viewer cannot complete
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/ops`, viewer.token, {
+      op: "task.complete",
+      payload: { id: "t-pic", linkUrl: "https://example.com/x", comment: "coba" },
+    })).status,
+    403,
+  );
+  // Owner CAN complete PIC task, and is ALSO required to provide proof + comment
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/ops`, owner.token, {
+      op: "task.complete",
+      payload: { id: "t-pic", comment: "Owner tanpa link" },
+    })).status,
+    400,
+  );
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/ops`, owner.token, {
+      op: "task.complete",
+      payload: { id: "t-pic", linkUrl: "https://example.com/pic-done", comment: "Diselesaikan oleh Pemilik" },
+    })).status,
+    200,
+  );
+
+  // 7. WebSocket board-op enforcement for missing proof (op-rejected broadcast, board unchanged)
+  const wsOwner = await connectWs(owner.token, "proof-owner");
+  try {
+    await wsOwner.waitFor((m) => m.type === "hello");
+    wsOwner.send(
+      JSON.stringify({
+        type: "board-op",
+        groupId,
+        op: "task.update",
+        payload: { id: "t-free", patch: { status: "todo" } },
+        clientMutationId: "ws-reopen-1",
+      }),
+    );
+    await new Promise((r) => setTimeout(r, 120));
+    wsOwner.send(
+      JSON.stringify({
+        type: "board-op",
+        groupId,
+        op: "task.move",
+        payload: { id: "t-free", status: "done", position: "zz" },
+        clientMutationId: "ws-bypass-proof-1",
+      }),
+    );
+    const rejected = await wsOwner.waitFor((m) => m.type === "op-rejected" && m.clientMutationId === "ws-bypass-proof-1");
+    assert.ok(rejected.error);
+    const bNow = (await api("GET", `/groups/${groupId}/board`, owner.token)).body;
+    assert.notEqual(bNow.tasks.find((t) => t.id === "t-free").status, "done", "WS bypass into Done rejected");
+
+    // Also test task.complete via WS succeeds and broadcasts effectivePayload to other member
+    const wsStaff2 = await connectWs(staff.token, "proof-staff-2");
+    try {
+      await wsStaff2.waitFor((m) => m.type === "hello");
+      wsStaff2.send(JSON.stringify({ type: "subscribe", groupIds: [groupId] }));
+      await new Promise((r) => setTimeout(r, 100));
+      wsOwner.send(
+        JSON.stringify({
+          type: "board-op",
+          groupId,
+          op: "task.complete",
+          payload: { id: "t-free", linkUrl: "https://example.com/ws-proof", comment: "Lewat WebSocket juga wajib bukti" },
+          clientMutationId: "ws-complete-ok-1",
+        }),
+      );
+      const bcast = await wsStaff2.waitFor((m) => m.type === "board-op" && m.op === "task.complete");
+      assert.equal(bcast.payload.id, "t-free");
+      assert.equal(bcast.payload.completionProof.url, "https://example.com/ws-proof");
+      assert.equal(bcast.payload.completionProof.completedById, owner.user.id);
+      assert.equal(bcast.payload.comment.userId, owner.user.id);
+    } finally {
+      wsStaff2.close();
+    }
+  } finally {
+    wsOwner.close();
+  }
+
+  // 8. Owner can turn OFF attachment requirement (comment still mandatory)
+  const offRes = await api("POST", `/groups/${groupId}/settings`, owner.token, { requireDoneProof: false });
+  assert.equal(offRes.status, 200);
+  assert.equal(offRes.body.group.requireDoneProof, false);
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/ops`, owner.token, {
+      op: "task.complete",
+      payload: { id: "t-free", comment: "" },
+    })).status,
+    400,
+    "Comment is still mandatory even when attachment proof is turned off",
+  );
+  // Bypassing task.complete is still rejected when requireDoneProof is OFF (comment is mandatory)
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/ops`, owner.token, {
+      op: "task.move",
+      payload: { id: "t-free", status: "in_progress", position: "zz8" },
+    })).status,
+    200,
+  );
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/ops`, owner.token, {
+      op: "task.move",
+      payload: { id: "t-free", status: "done", position: "zz9" },
+    })).status,
+    400,
+    "task.move into Done without completion comment rejected even when attachment requirement is off",
+  );
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/ops`, owner.token, {
+      op: "task.complete",
+      payload: { id: "t-free", comment: "Selesai tanpa lampiran karena pengaturan grup mengizinkan" },
+    })).status,
+    200,
+  );
+
+  // Cleanup proof blobs when task deleted
+  const bDel = (await api("GET", `/groups/${groupId}/board`, owner.token)).body;
+  assert.ok(bDel.tasks.some((t) => t.id === "t-free"));
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/ops`, owner.token, { op: "task.delete", payload: { id: "t-free" } })).status,
+    200,
+  );
 });

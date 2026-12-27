@@ -5,24 +5,28 @@ import type {
   ActivityEntry,
   Column,
   ColumnId,
+  CompletionFileRef,
   CreateTaskInput,
   Task,
   TaskComment,
+  TaskCompletionProof,
   UpdateTaskInput,
 } from "@/types";
 import { DEFAULT_COLUMNS } from "@/types";
 import { ensureSeedData } from "@/db/client";
 import { loadColumns, updateColumnPosition, updateColumnTitle } from "@/db/columns";
-import { deleteTaskRow, insertTask, loadTasks, updateTaskRow } from "@/db/tasks";
+import { deleteTaskRow, insertLocalProofFiles, insertTask, loadTasks, updateTaskRow } from "@/db/tasks";
 import {
   clearLocalActivities,
   insertLocalActivity,
   loadLocalActivities,
 } from "@/db/activity";
 import { computeInsertionPosition, reorderColumns, sortByPosition } from "@/lib/ordering";
+import { useSettingsStore } from "@/stores/settingsStore";
 import { createId } from "@/lib/utils";
 import { columnLabelById, t } from "@/i18n";
-import { isCloudBoardActive, sendCloudBoardOp } from "@/cloud/syncBridge";
+import { isCloudBoardActive, sendCloudBoardOp, sendCloudBoardOpSync } from "@/cloud/syncBridge";
+import { describeCompletionProof, normalizeProofUrl, validateCompletionDraft } from "@/lib/completionProof";
 import { findSessionMember, getSessionUser } from "@/lib/sessionContext";
 
 
@@ -39,6 +43,17 @@ interface TaskStoreState {
   createTask: (input: CreateTaskInput) => Promise<Task>;
   updateTask: (id: string, input: UpdateTaskInput) => Promise<void>;
   toggleTaskDone: (id: string) => Promise<void>;
+  /** Complete a task into Done with mandatory proof (link and/or files) + result comment. Atomic per task. */
+  completeTaskWithProof: (
+    id: string,
+    input: {
+      linkUrl?: string | null;
+      comment: string;
+      files?: Array<{ name: string; mime: string; size: number; dataBase64: string }>;
+      position?: string | null;
+      requireAttachment?: boolean;
+    },
+  ) => Promise<{ ok: boolean; error?: string }>;
   addComment: (taskId: string, text: string) => Promise<boolean>;
   deleteComment: (taskId: string, commentId: string) => Promise<void>;
   deleteTask: (id: string) => Promise<Task | null>;
@@ -156,7 +171,8 @@ export const useTaskStore = create<TaskStoreState>((set, get) => {
     const title = input.title.trim();
     if (!title) throw new Error(t("taskForm.taskTitle"));
 
-    const status = input.status ?? "todo";
+    const requestedStatus = input.status ?? "todo";
+    const status: ColumnId = requestedStatus === "done" ? "todo" : requestedStatus;
     const siblings = orderTasksInStatus(get().tasks, status);
     const firstPos = siblings.length > 0 ? siblings[0].position : null;
 
@@ -179,7 +195,7 @@ export const useTaskStore = create<TaskStoreState>((set, get) => {
       position,
       createdAt: now,
       updatedAt: now,
-      completedAt: status === "done" ? now : null,
+      completedAt: null,
       ...assignee,
       createdById: getSessionUser()?.id ?? null,
       comments: [],
@@ -208,6 +224,11 @@ export const useTaskStore = create<TaskStoreState>((set, get) => {
   updateTask: async (id, input) => {
     const existing = get().tasks.find((t) => t.id === id);
     if (!existing) return;
+    // Completing a task must always go through completeTaskWithProof (enforces proof + comment).
+    if (input.status === "done" && existing.status !== "done") {
+      useSettingsStore.getState().openCompleteTask(id);
+      return;
+    }
 
     const now = new Date().toISOString();
     const nextStatus = input.status ?? existing.status;
@@ -299,8 +320,149 @@ export const useTaskStore = create<TaskStoreState>((set, get) => {
   toggleTaskDone: async (id) => {
     const task = get().tasks.find((t) => t.id === id);
     if (!task) return;
-    const nextStatus: ColumnId = task.status === "done" ? "todo" : "done";
-    await get().updateTask(id, { status: nextStatus });
+    if (task.status !== "done") {
+      useSettingsStore.getState().openCompleteTask(id);
+      return;
+    }
+    await get().updateTask(id, { status: "todo" });
+  },
+
+  completeTaskWithProof: async (id, input) => {
+    const existing = get().tasks.find((t) => t.id === id);
+    if (!existing) return { ok: false, error: t("proof.taskNotFound") };
+
+    const files = input.files ?? [];
+    const requireAttachment = input.requireAttachment !== false;
+    const linkUrl = input.linkUrl?.trim() ? normalizeProofUrl(input.linkUrl) : null;
+    if (input.linkUrl?.trim() && !linkUrl) {
+      return { ok: false, error: t("proof.proofLinkInvalid") };
+    }
+
+    if (!input.comment.trim()) {
+      return { ok: false, error: t("proof.proofCommentRequired") };
+    }
+    if (requireAttachment && !linkUrl && files.length === 0) {
+      return { ok: false, error: t("proof.proofRequired") };
+    }
+    const check = validateCompletionDraft({ linkUrl: input.linkUrl ?? "", comment: input.comment, files });
+    if (!check.ok) {
+      if (check.reasonKey === "proofRequired" && !requireAttachment) {
+        // Attachment not required by group settings — comment is enough.
+      } else {
+        return { ok: false, error: t(`proof.${check.reasonKey ?? "proofRequired"}`) };
+      }
+    }
+
+    const now = new Date().toISOString();
+    const commentId = createId();
+    const user = getSessionUser();
+
+    // Compute destination position (preserve requested drop position, else append to end of Done)
+    const siblingsDone = orderTasksInStatus(
+      get().tasks.filter((t) => t.id !== id),
+      "done",
+    );
+    const lastPos = siblingsDone.length > 0 ? siblingsDone[siblingsDone.length - 1].position : null;
+    const position =
+      input.position && typeof input.position === "string"
+        ? input.position
+        : existing.status === "done"
+          ? existing.position
+          : (() => {
+              try {
+                return generateKeyBetween(lastPos, null);
+              } catch {
+                return generateNKeysBetween(null, null, 1)[0];
+              }
+            })();
+
+    const rollback = () => {
+      set((s) => ({ tasks: s.tasks.map((t) => (t.id === id ? existing : t)) }));
+    };
+
+    if (isCloudBoardActive()) {
+      // Cloud: send over synchronous HTTP so server validation & permission errors return directly.
+      try {
+        await sendCloudBoardOpSync("task.complete", {
+          id,
+          linkUrl: linkUrl || null,
+          comment: input.comment.trim(),
+          files: files.map((f) => ({ name: f.name, mime: f.mime, dataBase64: f.dataBase64 })),
+          position,
+          commentId,
+        });
+        return { ok: true };
+      } catch (err) {
+        rollback();
+        const message = err instanceof Error ? err.message : String(err);
+        toast.error(t("proof.completeFailedTitle"), { description: message });
+        return { ok: false, error: message };
+      }
+    }
+
+    // Personal local board: write file blobs to SQLite first, then update task row + comments atomically.
+    let savedRefs: CompletionFileRef[] = [];
+    try {
+      if (files.length > 0) {
+        savedRefs = await insertLocalProofFiles(
+          id,
+          files.map((f) => ({ id: createId(), name: f.name, mime: f.mime, size: f.size, dataBase64: f.dataBase64 })),
+        );
+      }
+      const localUserId = user?.id ?? "local";
+      const localUserName = getLocalActorName();
+      const comment: TaskComment = {
+        id: commentId,
+        userId: localUserId,
+        userName: localUserName,
+        userPicture: user?.picture ?? "",
+        text: input.comment.trim().slice(0, 1000),
+        createdAt: now,
+      };
+      const completionProof: TaskCompletionProof = {
+        url: linkUrl,
+        files: savedRefs,
+        comment: input.comment.trim().slice(0, 1000),
+        completedById: localUserId,
+        completedByName: localUserName,
+        completedAt: now,
+      };
+      const updated: Task = {
+        ...existing,
+        status: "done",
+        completedAt: now,
+        position,
+        completionProof,
+        comments: [...(existing.comments || []), comment].slice(-200),
+        updatedAt: now,
+      };
+      set((s) => ({ tasks: s.tasks.map((t) => (t.id === id ? updated : t)) }));
+      await updateTaskRow(id, {
+        status: updated.status,
+        position: updated.position,
+        completedAt: updated.completedAt,
+        completionProof: updated.completionProof,
+        comments: updated.comments,
+        updatedAt: updated.updatedAt,
+      });
+      logLocal(
+        "task.moved",
+        existing.status === "done"
+          ? t("proof.activityProofUpdated", { title: updated.title, proof: describeCompletionProof(completionProof) })
+          : t("proof.activityCompleted", {
+              title: updated.title,
+              from: columnLabelById(existing.status),
+              proof: describeCompletionProof(completionProof),
+            }),
+        id,
+      );
+      return { ok: true };
+    } catch (err) {
+      rollback();
+      const message = err instanceof Error ? err.message : String(err);
+      toast.error(t("proof.completeFailedTitle"), { description: message });
+      return { ok: false, error: message };
+    }
   },
 
   addComment: async (taskId, text) => {
@@ -384,11 +546,21 @@ export const useTaskStore = create<TaskStoreState>((set, get) => {
   },
 
   restoreTask: async (task) => {
-    set((s) => ({ tasks: [...s.tasks, task] }));
     if (isCloudBoardActive()) {
-      await sendCloudBoardOp("task.create", { task });
+      // Server task.delete removes proof file blobs and task.create enforces proof for Done.
+      // Restore cloud Done tasks into todo so no completed card ever exists without verifiable proof.
+      const restoredStatus: ColumnId = task.status === "done" ? "todo" : task.status;
+      const restored: Task = {
+        ...task,
+        status: restoredStatus,
+        completedAt: null,
+        completionProof: null,
+      };
+      set((s) => ({ tasks: [...s.tasks.filter((t) => t.id !== restored.id), restored] }));
+      await sendCloudBoardOp("task.create", { task: restored });
       return;
     }
+    set((s) => ({ tasks: [...s.tasks.filter((t) => t.id !== task.id), task] }));
     try {
       await insertTask(task);
       logLocal("task.restored", t("activity.restoredSummary", { title: task.title }), task.id);
@@ -459,6 +631,17 @@ export const useTaskStore = create<TaskStoreState>((set, get) => {
 
   persistTaskChanges: async (previousTasks, mainTaskId) => {
     const prevMap = new Map(previousTasks.map((t) => [t.id, t]));
+    // Gate: any transition into Done from outside must go through completeTaskWithProof (proof + comment).
+    const unauthorizedDone = get().tasks.find((t) => {
+      const p = prevMap.get(t.id);
+      return p && p.status !== "done" && t.status === "done";
+    });
+    if (unauthorizedDone) {
+      const id = mainTaskId && get().tasks.some((x) => x.id === mainTaskId) ? mainTaskId : unauthorizedDone.id;
+      set({ tasks: [...previousTasks] });
+      useSettingsStore.getState().openCompleteTask(id);
+      return false;
+    }
     const changed = get().tasks.filter((t) => {
       const p = prevMap.get(t.id);
       if (!p) return false;

@@ -160,3 +160,17 @@ export function canStaffMoveHere(
   }
   return { ok: true };
 }
+
+/**
+ * Permission to complete a task to Done WITH proof (via the completion proof dialog / `task.complete`).
+ * Same role rules as moving to Done (`canStaffMoveHere`), kept separate for clarity at call sites.
+ */
+export function canCompleteTaskWithProof(
+  role: GroupRole | null | undefined,
+  userId: string | undefined,
+  task: Task,
+  requireDoneApproval: boolean,
+): boolean {
+  if (task.status === "done") return true;
+  return canStaffMoveHere(role, userId, task, "done", requireDoneApproval).ok;
+}

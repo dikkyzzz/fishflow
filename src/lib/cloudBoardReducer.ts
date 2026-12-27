@@ -1,4 +1,4 @@
-import type { Column, Task, TaskComment } from "@/types";
+import type { Column, Task, TaskComment, TaskCompletionProof } from "@/types";
 import type { BoardOpName } from "@/cloud/syncBridge";
 import { sortByPosition } from "@/lib/ordering";
 
@@ -43,6 +43,34 @@ export function applyBoardOpToState(
         tasks: state.tasks.map((task) =>
           task.id === id ? { ...task, ...patch, id: task.id, updatedAt: nowIso } : task,
         ),
+      };
+    }
+
+    case "task.complete": {
+      const id = String(payload.id || "");
+      const proof = payload.completionProof as TaskCompletionProof | undefined;
+      const comment = payload.comment as TaskComment | undefined;
+      return {
+        ...state,
+        tasks: state.tasks.map((task) => {
+          if (task.id !== id) return task;
+          const existing = task.comments || [];
+          const hasComment = comment ? existing.some((c) => c.id === comment.id) : true;
+          const nextComments = comment
+            ? hasComment
+              ? existing.map((c) => (c.id === comment.id ? comment : c))
+              : [...existing, comment]
+            : existing;
+          return {
+            ...task,
+            status: "done",
+            position: (payload.position as string) ?? task.position,
+            completedAt: (payload.completedAt as string | null) ?? nowIso,
+            completionProof: proof ?? task.completionProof ?? null,
+            comments: nextComments,
+            updatedAt: nowIso,
+          };
+        }),
       };
     }
 

@@ -45,6 +45,28 @@ export interface Task {
   createdById?: string | null;
   /** Progress comments with verified author name & timestamp */
   comments?: TaskComment[];
+  /** Required proof of completion (link and/or uploaded file + comment) attached when moved to Done */
+  completionProof?: TaskCompletionProof | null;
+}
+
+export interface CompletionFileRef {
+  /** Server/local SQLite proof_files row id */
+  id: string;
+  name: string;
+  mime: string;
+  size: number;
+}
+
+export interface TaskCompletionProof {
+  /** Validated http(s) proof link (optional if at least one file is attached) */
+  url?: string | null;
+  /** Attached proof files metadata (binary lives in proof_files table, never in board JSON) */
+  files: CompletionFileRef[];
+  /** Result note / comment explaining why this task is done (also mirrored into comments) */
+  comment: string;
+  completedById?: string | null;
+  completedByName?: string | null;
+  completedAt: string;
 }
 
 export interface CreateTaskInput {
@@ -179,6 +201,8 @@ export interface CloudGroup {
   members: GroupMember[];
   onlineUserIds: string[];
   requireDoneApproval?: boolean;
+  /** v1.3.0: require link/file proof + comment when moving tasks to Done (defaults to true on server) */
+  requireDoneProof?: boolean;
 }
 
 export interface ChatMessage {

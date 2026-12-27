@@ -16,6 +16,11 @@ export interface DndCallbacksContext {
   /** Optional permission gate for moving/reordering cards at all */
   authorizeDragStart?: (kind: "task" | "column", task?: Task) => { ok: boolean; message?: string };
   onPermissionDenied?: (message?: string) => void;
+  /**
+   * When a task is dropped into Done from another column, rollback optimistic move and ask for
+   * mandatory completion proof instead of persisting `status: "done"` directly.
+   */
+  onCompleteTaskRequested?: (taskId: string, indexInDoneOthers: number) => void;
 }
 
 /** Resolve which column an `over` droppable belongs to (live task state preferred). */
@@ -241,6 +246,23 @@ export function createBoardDragHandlers(ctx: DndCallbacksContext) {
             }
           }
         }
+      }
+
+      // Completion gate: dropping a non-done task into Done opens the proof dialog instead of moving directly.
+      const prevMainForDone = snapshot ? snapshot.find((t) => t.id === taskId) : undefined;
+      const effectiveTarget = targetColumn ?? taskNow.status;
+      if (snapshot && prevMainForDone && prevMainForDone.status !== "done" && (effectiveTarget === "done" || taskNow.status === "done")) {
+        ctx.rollbackTasks(snapshot);
+        if (ctx.onCompleteTaskRequested) {
+          const doneSiblings = sortByPos(snapshot.filter((t) => t.status === "done" && t.id !== taskId));
+          let idxInDone = doneSiblings.length;
+          if (overType === "task" || snapshot.some((t) => t.id === overId)) {
+            const oi = doneSiblings.findIndex((t) => t.id === overId);
+            if (oi !== -1) idxInDone = oi;
+          }
+          ctx.onCompleteTaskRequested(taskId, idxInDone);
+        }
+        return;
       }
 
       if (oldIndex !== -1 && newIndex !== -1 && oldIndex !== newIndex) {

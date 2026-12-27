@@ -35,7 +35,8 @@ export function openDatabase(dbPath) {
       updated_at TEXT NOT NULL,
       revision INTEGER NOT NULL DEFAULT 1,
       viewer_code TEXT,
-      require_done_approval INTEGER NOT NULL DEFAULT 0
+      require_done_approval INTEGER NOT NULL DEFAULT 0,
+      require_done_proof INTEGER NOT NULL DEFAULT 1
     );
 
     CREATE TABLE IF NOT EXISTS members (
@@ -76,6 +77,18 @@ export function openDatabase(dbPath) {
       created_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_activities_group_time ON activities(group_id, created_at);
+
+    CREATE TABLE IF NOT EXISTS proof_files (
+      id TEXT PRIMARY KEY,
+      group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+      task_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      mime TEXT NOT NULL DEFAULT 'application/octet-stream',
+      size INTEGER NOT NULL,
+      data BLOB NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_proof_files_group_task ON proof_files(group_id, task_id);
   `);
 
   // Migrate legacy databases created before v1.1.0:
@@ -88,6 +101,9 @@ export function openDatabase(dbPath) {
   }
   if (!groupCols.includes("require_done_approval")) {
     db.exec("ALTER TABLE groups ADD COLUMN require_done_approval INTEGER NOT NULL DEFAULT 0");
+  }
+  if (!groupCols.includes("require_done_proof")) {
+    db.exec("ALTER TABLE groups ADD COLUMN require_done_proof INTEGER NOT NULL DEFAULT 1");
   }
 
   const chatCols = db.prepare("PRAGMA table_info(chat_messages)").all().map((c) => c.name);

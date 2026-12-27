@@ -182,4 +182,52 @@ describe("drag lifecycle handlers", () => {
 
     expect(h.moveColumn).toHaveBeenCalledWith("todo", "done");
   });
+
+  it("intercepts drop into Done: rolls back optimistic move, opens proof dialog, never persists done directly", async () => {
+    let tasks = [makeTask("t1", "todo", keys[0]), makeTask("d1", "done", keys[3])];
+    const persistTaskChanges = vi.fn().mockResolvedValue(true);
+    const onCompleteTaskRequested = vi.fn();
+    const handlers = createBoardDragHandlers({
+      getTasks: () => tasks,
+      getSortMode: () => "manual",
+      setManualSortMode: vi.fn(),
+      moveTaskOptimistic: (id, target, index) => {
+        const active = tasks.find((t) => t.id === id)!;
+        const others = tasks.filter((t) => t.status === target && t.id !== id);
+        const pos = computeInsertionPosition(new Map(tasks.map((t) => [t.id, t])), others.map((t) => t.id), index);
+        tasks = [...tasks.filter((t) => t.id !== id), { ...active, status: target, position: pos }];
+        return tasks;
+      },
+      persistTaskChanges,
+      rollbackTasks: (snap) => {
+        tasks = [...snap];
+      },
+      moveColumn: vi.fn(),
+      onTaskMovedFeedback: vi.fn(),
+      onCompleteTaskRequested,
+    });
+
+    handlers.onDragStart({
+      active: { id: "t1", data: { current: { type: "task" } } },
+    } as unknown as DragStartEvent);
+
+    // Optimistic cross-column preview moves into done during dragOver
+    handlers.onDragOver(overEvent("t1", "d1", 10, 200) as never);
+    expect(tasks.find((t) => t.id === "t1")?.status).toBe("done");
+
+    // Drop on column drop zone (empty area) in Done
+    await handlers.onDragEnd(overEvent("t1", "col-drop:done", 10, 200) as unknown as DragEndEvent);
+    expect(tasks.find((t) => t.id === "t1")?.status).toBe("todo");
+    expect(persistTaskChanges).not.toHaveBeenCalled();
+    expect(onCompleteTaskRequested).toHaveBeenCalledWith("t1", 1);
+
+    // Drop directly over an existing done card
+    handlers.onDragStart({
+      active: { id: "t1", data: { current: { type: "task" } } },
+    } as unknown as DragStartEvent);
+    await handlers.onDragEnd(overEvent("t1", "d1", 10, 200) as unknown as DragEndEvent);
+    expect(tasks.find((t) => t.id === "t1")?.status).toBe("todo");
+    expect(persistTaskChanges).not.toHaveBeenCalled();
+    expect(onCompleteTaskRequested).toHaveBeenLastCalledWith("t1", 0);
+  });
 });

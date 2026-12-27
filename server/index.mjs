@@ -11,8 +11,10 @@ import {
   canManageGroupWorkflow,
   canSetMemberRole,
   canViewMainCode,
+  isProofRequired,
   normalizeRole,
   roleLabelId,
+  validateCompletionPayload,
 } from "./permissions.mjs";
 
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no ambiguous O/0, I/1
@@ -281,6 +283,7 @@ export function createTaskFlowServer(options = {}) {
       members,
       onlineUserIds: members.filter((m) => m.online).map((m) => m.id),
       requireDoneApproval: Boolean(row.require_done_approval),
+      requireDoneProof: isProofRequired(row),
     };
   }
 
@@ -297,6 +300,7 @@ export function createTaskFlowServer(options = {}) {
         memberCount: members.length,
         members,
         requireDoneApproval: Boolean(row.require_done_approval),
+        requireDoneProof: isProofRequired(row),
       },
     });
   }
@@ -454,6 +458,24 @@ export function createTaskFlowServer(options = {}) {
         ...assignee,
         createdById: isMemberId(groupId, t.createdById) ? t.createdById : actor.id,
         comments: normalizeComments(t.comments),
+        completionProof:
+          t.status === "done" && t.completionProof && typeof t.completionProof === "object"
+            ? {
+                url: t.completionProof.url ? String(t.completionProof.url).slice(0, 2048) : null,
+                files: Array.isArray(t.completionProof.files)
+                  ? t.completionProof.files.slice(0, 3).map((f) => ({
+                      id: String(f?.id || ""),
+                      name: String(f?.name || "bukti").slice(0, 180),
+                      mime: String(f?.mime || "application/octet-stream").slice(0, 100),
+                      size: Number(f?.size) || 0,
+                    }))
+                  : [],
+                comment: String(t.completionProof.comment || "").slice(0, 1000),
+                completedById: t.completionProof.completedById ? String(t.completionProof.completedById) : actor.id,
+                completedByName: t.completionProof.completedByName ? String(t.completionProof.completedByName).slice(0, 120) : actor.name,
+                completedAt: t.completionProof.completedAt || now,
+              }
+            : null,
       };
     };
 
@@ -480,6 +502,7 @@ export function createTaskFlowServer(options = {}) {
           ...assignee,
           createdById: user.id,
           comments: [],
+          completionProof: null,
         };
         tasks = [...tasks, cleanTask];
         effectivePayload = { task: cleanTask };
@@ -540,9 +563,93 @@ export function createTaskFlowServer(options = {}) {
         entityId = updated.id;
         break;
       }
+      case "task.complete": {
+        const idx = tasks.findIndex((x) => x.id === payload.id);
+        if (idx === -1) return { state: { columns, tasks, revision: board.revision }, noop: true };
+        const prev = tasks[idx];
+        const requestedCommentId = payload.commentId;
+        const commentId =
+          typeof requestedCommentId === "string" && requestedCommentId.length >= 4 && requestedCommentId.length <= 80
+            ? requestedCommentId
+            : uid();
+        const existingComment = (prev.comments || []).find((c) => c.id === commentId);
+        if (existingComment && prev.status === "done" && prev.completionProof) {
+          return { state: { columns, tasks, revision: board.revision }, noop: true };
+        }
+        const validated = validateCompletionPayload(payload, isProofRequired(group));
+        const now = nowIso();
+        const fileRefs = [];
+        for (const f of validated.files) {
+          const fileId = uid();
+          db.prepare(
+            `INSERT INTO proof_files (id, group_id, task_id, name, mime, size, data, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          ).run(fileId, groupId, prev.id, f.name, f.mime, f.size, f.data, now);
+          fileRefs.push({ id: fileId, name: f.name, mime: f.mime, size: f.size });
+        }
+        const comment = {
+          id: commentId,
+          userId: user.id,
+          userName: user.name,
+          userPicture: user.picture || "",
+          text: validated.comment,
+          createdAt: now,
+        };
+        const position =
+          typeof payload.position === "string" && payload.position.length > 0 && payload.position.length <= 64
+            ? payload.position
+            : prev.position;
+        const completionProof = {
+          url: validated.linkUrl,
+          files: fileRefs,
+          comment: validated.comment,
+          completedById: user.id,
+          completedByName: user.name,
+          completedAt: now,
+        };
+        // Remove superseded proof file blobs when proof is replaced on an already-done task
+        if (Array.isArray(prev.completionProof?.files) && prev.completionProof.files.length > 0) {
+          const delStmt = db.prepare("DELETE FROM proof_files WHERE group_id = ? AND task_id = ? AND id = ?");
+          for (const oldF of prev.completionProof.files) {
+            if (oldF?.id && !fileRefs.some((nf) => nf.id === oldF.id)) {
+              delStmt.run(groupId, prev.id, String(oldF.id));
+            }
+          }
+        }
+        const updated = {
+          ...touchTask(prev),
+          status: "done",
+          completedAt: now,
+          position,
+          completionProof,
+          comments: [...(prev.comments || []), comment].slice(-200),
+        };
+        tasks = tasks.map((t, i) => (i === idx ? updated : t));
+        effectivePayload = {
+          id: prev.id,
+          status: "done",
+          position,
+          completedAt: now,
+          completionProof,
+          comment,
+        };
+        const proofParts = [];
+        if (completionProof.url) proofParts.push("link bukti");
+        if (fileRefs.length === 1) proofParts.push(`file "${fileRefs[0].name}"`);
+        else if (fileRefs.length > 1) proofParts.push(`${fileRefs.length} file bukti`);
+        const proofDesc = proofParts.join(" + ") || "bukti";
+        summary =
+          prev.status === "done"
+            ? `Memperbarui bukti penyelesaian "${prev.title}" dengan ${proofDesc}`
+            : `Menyelesaikan "${prev.title}" dengan ${proofDesc}`;
+        entityId = prev.id;
+        break;
+      }
+
       case "task.delete": {
         const target = tasks.find((t) => t.id === payload.id);
         tasks = tasks.filter((t) => t.id !== payload.id);
+        db.prepare("DELETE FROM proof_files WHERE group_id = ? AND task_id = ?").run(groupId, String(payload.id));
         summary = `Menghapus tugas "${target?.title || payload.id}"`;
         entityId = payload.id;
         break;
@@ -838,7 +945,7 @@ export function createTaskFlowServer(options = {}) {
 
       // Public endpoints
       if (method === "GET" && pathname === "/health") {
-        return sendHttp(res, 200, { ok: true, service: "fishflow-cloud", version: "1.2.0", time: nowIso() });
+        return sendHttp(res, 200, { ok: true, service: "fishflow-cloud", version: "1.3.0", time: nowIso() });
       }
       if (method === "GET" && pathname === "/config") {
         return sendHttp(res, 200, {
@@ -1150,8 +1257,37 @@ export function createTaskFlowServer(options = {}) {
                 : "Menonaktifkan persetujuan Ketua Tim untuk memindahkan tugas ke Selesai",
             );
           }
+          if (typeof body.requireDoneProof === "boolean") {
+            const val = body.requireDoneProof ? 1 : 0;
+            db.prepare("UPDATE groups SET require_done_proof = ?, updated_at = ? WHERE id = ?").run(val, nowIso(), groupId);
+            logActivity(
+              groupId,
+              user,
+              "group.workflow_updated",
+              body.requireDoneProof
+                ? "Mengaktifkan kewajiban bukti (file/link) dan komentar saat menyelesaikan tugas"
+                : "Menonaktifkan kewajiban lampiran bukti (komentar tetap wajib saat menyelesaikan tugas)",
+            );
+          }
           broadcastGroupMeta(groupId);
           return sendHttp(res, 200, { group: serializeGroup(getGroupRow(groupId), role) });
+        }
+        const proofFileMatch = subPath.match(/^proof-files\/([^/]+)$/);
+        if (method === "GET" && proofFileMatch) {
+          const fileId = decodeURIComponent(proofFileMatch[1]);
+          const frow = db
+            .prepare("SELECT name, mime, size, data FROM proof_files WHERE id = ? AND group_id = ?")
+            .get(fileId, groupId);
+          if (!frow) return sendHttp(res, 404, { error: "File bukti tidak ditemukan" });
+          const buf = Buffer.isBuffer(frow.data) ? frow.data : Buffer.from(frow.data);
+          res.writeHead(200, {
+            "Content-Type": frow.mime || "application/octet-stream",
+            "Content-Length": String(buf.length),
+            "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(frow.name)}`,
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, no-store",
+          });
+          return res.end(buf);
         }
         const memberRoleMatch = subPath.match(/^members\/([^/]+)\/role$/);
         if (method === "POST" && memberRoleMatch) {

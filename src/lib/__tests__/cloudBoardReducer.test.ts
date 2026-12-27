@@ -101,4 +101,41 @@ describe("cloudBoardReducer (applyBoardOpToState)", () => {
     });
     expect(s2.tasks.map((t) => t.id).sort()).toEqual(["t1", "t3"]);
   });
+
+  it("applies task.complete atomically (status done + proof + mirrored comment, idempotent)", () => {
+    const s0 = { columns, tasks: [makeTask("t1", "todo", "a0")] };
+    const proof = {
+      url: "https://example.com/bukti",
+      files: [{ id: "pf1", name: "ss.png", mime: "image/png", size: 1234 }],
+      comment: "Selesai dikerjakan",
+      completedById: "u1",
+      completedByName: "Budi",
+      completedAt: "2026-12-27T10:00:00.000Z",
+    };
+    const comment = {
+      id: "c1",
+      userId: "u1",
+      userName: "Budi",
+      userPicture: "",
+      text: "Selesai dikerjakan",
+      createdAt: "2026-12-27T10:00:00.000Z",
+    };
+    const payload = {
+      id: "t1",
+      status: "done",
+      position: "a2",
+      completedAt: "2026-12-27T10:00:00.000Z",
+      completionProof: proof,
+      comment,
+    };
+    const s1 = applyBoardOpToState(s0, "task.complete", payload);
+    const s2 = applyBoardOpToState(s1, "task.complete", payload);
+    expect(s1.tasks[0].status).toBe("done");
+    expect(s1.tasks[0].completedAt).toBe("2026-12-27T10:00:00.000Z");
+    expect(s1.tasks[0].completionProof).toEqual(proof);
+    expect(s1.tasks[0].comments).toHaveLength(1);
+    expect(s2.tasks[0].comments).toHaveLength(1);
+    // Original state untouched (immutable)
+    expect(s0.tasks[0].status).toBe("todo");
+  });
 });

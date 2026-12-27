@@ -10,6 +10,7 @@ import {
   NewTaskDialog,
   TaskDetailDialog,
 } from "@/components/TaskDialogs";
+import { CompleteTaskDialog } from "@/components/CompleteTaskDialog";
 import { SettingsDialog } from "@/components/SettingsDialog";
 import { GoogleLoginDialog } from "@/components/GoogleLoginDialog";
 import { CreateGroupDialog, GroupManageDialog, JoinGroupDialog } from "@/components/GroupDialogs";
@@ -160,6 +161,7 @@ export function App() {
           ui.newTaskOpen ||
           Boolean(ui.editingTaskId) ||
           Boolean(ui.deletingTaskId) ||
+          Boolean(ui.completingTaskId) ||
           g.authDialogOpen ||
           g.createGroupOpen ||
           g.joinGroupOpen ||
@@ -290,6 +292,7 @@ export function App() {
         <NewTaskDialog />
         <TaskDetailDialog />
         <DeleteTaskDialog />
+        <CompleteTaskDialog />
         <SettingsDialog />
         <GoogleLoginDialog />
         <CreateGroupDialog />

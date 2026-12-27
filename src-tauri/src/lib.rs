@@ -1,5 +1,6 @@
 mod auth;
 mod deep_link;
+mod proof;
 mod state;
 mod tray;
 mod window;
@@ -25,6 +26,12 @@ pub fn run() {
             version: 3,
             description: "add_task_assignee_and_comments",
             sql: include_str!("../migrations/003_task_team_fields.sql"),
+            kind: tauri_plugin_sql::MigrationKind::Up,
+        },
+        tauri_plugin_sql::Migration {
+            version: 4,
+            description: "add_task_completion_proof",
+            sql: include_str!("../migrations/004_completion_proof.sql"),
             kind: tauri_plugin_sql::MigrationKind::Up,
         },
     ];
@@ -61,6 +68,9 @@ pub fn run() {
             auth::start_google_oauth,
             auth::cancel_google_oauth,
             deep_link::get_pending_deep_links,
+            proof::open_external_url,
+            proof::open_proof_file,
+            proof::save_proof_file,
             window::set_close_to_tray,
             window::set_always_on_top_command,
             window::hide_to_tray,
