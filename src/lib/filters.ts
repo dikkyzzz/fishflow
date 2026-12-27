@@ -1,6 +1,7 @@
 import type { FilterState, Priority, Task } from "@/types";
 import { getTaskAssignees, hasTaskAssignee, taskAssigneeIds } from "@/lib/assignees";
 import { isWithinNextDays, parseLocalDateTime, startOfDay } from "@/lib/deadline";
+import { matchesDoneDateFilter } from "@/lib/doneTracking";
 
 const PRIORITY_WEIGHT: Record<Priority, number> = {
   high: 0,
@@ -13,7 +14,8 @@ export function hasActiveFilters(filter: FilterState): boolean {
     filter.search.trim().length > 0 ||
     filter.priorities.length > 0 ||
     filter.deadline !== "all" ||
-    (Boolean(filter.assigneeFilter) && filter.assigneeFilter !== "all")
+    (Boolean(filter.assigneeFilter) && filter.assigneeFilter !== "all") ||
+    filter.doneDate !== "all"
   );
 }
 
@@ -32,6 +34,9 @@ export function matchesFilter(
     const haystack = `${task.title}\n${task.description}\n${assigneeNames}\n${commentText}`.toLowerCase();
     if (!haystack.includes(query)) return false;
   }
+
+  // v1.4.2: completion-date filter only narrows done tasks.
+  if (!matchesDoneDateFilter(task, filter, now)) return false;
 
   const assigneeFilter = filter.assigneeFilter || "all";
   if (assigneeFilter === "me") {

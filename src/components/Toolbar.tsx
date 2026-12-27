@@ -1,6 +1,6 @@
 import { useRef } from "react";
-import { ArrowUpDown, Check, Filter, RotateCcw, Search, UserCheck, X } from "lucide-react";
-import type { DeadlineFilter, SortMode } from "@/types";
+import { ArrowUpDown, BarChart3, Check, Filter, RotateCcw, Search, UserCheck, X } from "lucide-react";
+import type { DeadlineFilter, FilterState, SortMode } from "@/types";
 import { PERSONAL_GROUP_ID, PRIORITIES } from "@/types";
 import { useSettingsStore } from "@/stores/settingsStore";
 import { useGroupStore } from "@/stores/groupStore";
@@ -33,13 +33,17 @@ export function Toolbar({ searchInputRef, filteredCount, totalCount, compact = f
   const setFilter = useSettingsStore((s) => s.setFilter);
   const togglePriorityFilter = useSettingsStore((s) => s.togglePriorityFilter);
   const resetFilter = useSettingsStore((s) => s.resetFilter);
+  const openDoneReports = useSettingsStore((s) => s.openDoneReports);
 
   const internalRef = useRef<HTMLInputElement>(null);
   const inputRef = searchInputRef ?? internalRef;
   const active = hasActiveFilters(filter);
   const assigneeFilter = filter.assigneeFilter || "all";
   const hasNonSearchFilter =
-    filter.priorities.length > 0 || filter.deadline !== "all" || assigneeFilter !== "all";
+    filter.priorities.length > 0 ||
+    filter.deadline !== "all" ||
+    assigneeFilter !== "all" ||
+    filter.doneDate !== "all";
 
   const activeGroupId = useGroupStore((s) => s.activeGroupId);
   const groups = useGroupStore((s) => s.groups);
@@ -71,6 +75,13 @@ export function Toolbar({ searchInputRef, filteredCount, totalCount, compact = f
     { value: "overdue", label: t("toolbar.overdue") },
     { value: "has_deadline", label: t("toolbar.hasDeadline") },
     { value: "no_deadline", label: t("toolbar.noDeadline") },
+  ];
+
+  const doneDateOptions: Array<{ value: FilterState["doneDate"]; label: string; testid: string }> = [
+    { value: "all", label: t("toolbar.doneAll"), testid: "done-date-option-all" },
+    { value: "today", label: t("toolbar.doneToday"), testid: "done-date-option-today" },
+    { value: "week", label: t("toolbar.doneWeek"), testid: "done-date-option-week" },
+    { value: "date", label: t("toolbar.donePickDate"), testid: "done-date-option-date" },
   ];
 
   return (
@@ -105,6 +116,8 @@ export function Toolbar({ searchInputRef, filteredCount, totalCount, compact = f
             variant={hasNonSearchFilter ? "secondary" : "outline"}
             size="sm"
             aria-label={t("toolbar.filter")}
+            data-testid="filter-menu-trigger"
+            data-tour="filter-menu"
             className={cn(dense ? "h-7 px-2 shrink-0" : "h-8 shrink-0 px-2.5", "gap-1.5", hasNonSearchFilter && "ring-1 ring-ring/30")}
             title={t("toolbar.filter")}
           >
@@ -114,7 +127,8 @@ export function Toolbar({ searchInputRef, filteredCount, totalCount, compact = f
               <span className="ml-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground">
                 {filter.priorities.length +
                   (filter.deadline !== "all" ? 1 : 0) +
-                  (assigneeFilter !== "all" ? 1 : 0)}
+                  (assigneeFilter !== "all" ? 1 : 0) +
+                  (filter.doneDate !== "all" ? 1 : 0)}
               </span>
             )}
           </Button>
@@ -180,6 +194,58 @@ export function Toolbar({ searchInputRef, filteredCount, totalCount, compact = f
                   );
                 })}
               </div>
+            </div>
+
+            <div data-testid="done-date-filter-section">
+              <div className="mb-2 flex items-center justify-between">
+                <p className="text-xs font-semibold text-foreground">{t("toolbar.doneSection")}</p>
+                {filter.doneDate !== "all" && (
+                  <button
+                    type="button"
+                    onClick={() => setFilter({ doneDate: "all", doneDateValue: "" })}
+                    className="text-[11px] text-muted-foreground hover:text-foreground cursor-pointer"
+                  >
+                    {t("common.clear")}
+                  </button>
+                )}
+              </div>
+              <div className="space-y-0.5">
+                {doneDateOptions.map((opt) => {
+                  const selected = filter.doneDate === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      data-testid={opt.testid}
+                      onClick={() =>
+                        setFilter({
+                          doneDate: opt.value,
+                          doneDateValue: opt.value === "date" ? filter.doneDateValue || toLocalDateInputValue(new Date()) : "",
+                        })
+                      }
+                      className={cn(
+                        "flex w-full items-center justify-between rounded-md px-2 py-1.5 text-xs transition-colors cursor-pointer",
+                        selected
+                          ? "bg-accent text-foreground font-medium"
+                          : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+                      )}
+                    >
+                      {opt.label}
+                      {selected && <Check className="h-3.5 w-3.5" />}
+                    </button>
+                  );
+                })}
+              </div>
+              {filter.doneDate === "date" && (
+                <input
+                  type="date"
+                  data-testid="done-date-input"
+                  aria-label={t("toolbar.donePickDate")}
+                  value={filter.doneDateValue}
+                  onChange={(e) => setFilter({ doneDateValue: e.target.value })}
+                  className="mt-2 h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground"
+                />
+              )}
             </div>
 
             {isCloud && (
@@ -277,7 +343,29 @@ export function Toolbar({ searchInputRef, filteredCount, totalCount, compact = f
         </Button>
       )}
 
+      {/* v1.4.2: done-task daily report & archive */}
+      <Button
+        variant="outline"
+        size="sm"
+        onClick={openDoneReports}
+        title={t("report.title")}
+        aria-label={t("report.title")}
+        data-testid="done-reports-button"
+        data-tour="done-reports"
+        className={cn(dense ? "h-7 px-2 shrink-0" : "h-8 shrink-0 px-2.5", "gap-1.5")}
+      >
+        <BarChart3 className="h-3.5 w-3.5" />
+        <span className={dense ? "hidden xl:inline" : "hidden lg:inline"}>{t("report.shortTitle")}</span>
+      </Button>
+
       {progressSlot}
     </div>
   );
+}
+
+function toLocalDateInputValue(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
 }

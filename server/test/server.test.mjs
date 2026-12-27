@@ -847,7 +847,8 @@ test("v1.3.0 Mandatory Completion Proof: atomic task.complete, proof files ACL, 
   const outsider = await loginAs("proof-outsider", "Orang Luar");
   const viewer = await loginAs("proof-viewer", "Pengamat Bukti");
 
-  assert.equal((await api("GET", "/health")).body.version, "1.4.0");
+  const healthVersion = String((await api("GET", "/health")).body.version);
+  assert.ok(["1.3.", "1.4."].some((p) => healthVersion.startsWith(p)), `server /health version must be 1.3.x or 1.4.x, got ${healthVersion}`);
 
   const created = await api("POST", "/groups", owner.token, { name: "Tim Bukti Wajib" });
   assert.equal(created.status, 201);

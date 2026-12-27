@@ -6,6 +6,7 @@ import { Check, Copy, Eye, Hand, MessageSquare, MoreHorizontal, ShieldCheck, Tra
 import type { ColumnId, GroupRole, Task } from "@/types";
 import { cn } from "@/lib/utils";
 import { columnLabelById, priorityLabel, useI18n } from "@/i18n";
+import { formatDoneDate, taskCompletedAtMs } from "@/lib/doneTracking";
 import { formatAssigneeNames, getTaskAssignees } from "@/lib/assignees";
 import {
   canClaimTask,
@@ -120,10 +121,12 @@ export function TaskCardVisual({
   onDelete,
   onMoveTo,
 }: TaskCardVisualProps) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const isDone = task.status === "done";
   const perms = useCardPermissions(task);
   const commentCount = task.comments?.length ?? 0;
+  // v1.4.2: completion date chip on done cards ("Selesai 28 Des").
+  const doneOnMs = isDone ? taskCompletedAtMs(task) : null;
 
   return (
     <motion.div
@@ -193,6 +196,14 @@ export function TaskCardVisual({
                     {t("card.priorityWithValue", { p: priorityLabel(task.priority, "short") })}
                   </span>
                   <DeadlineBadge deadline={task.deadline} status={task.status} now={now} compact tiny />
+                  {doneOnMs !== null && (
+                    <span
+                      className="inline-flex shrink-0 items-center whitespace-nowrap text-[9.5px] font-medium leading-none text-emerald-700 dark:text-emerald-300"
+                      data-testid="card-done-date"
+                    >
+                      {t("card.doneOn", { date: formatDoneDate(doneOnMs, lang) })}
+                    </span>
+                  )}
                   {isDone && task.completionProof && (
                     <ShieldCheck
                       className="h-3 w-3 shrink-0 text-emerald-600 dark:text-emerald-300/90"
@@ -279,6 +290,14 @@ export function TaskCardVisual({
                 <div className="flex flex-wrap items-center gap-1 min-w-0">
                   <PriorityBadge priority={task.priority} compact={compact} />
                   <DeadlineBadge deadline={task.deadline} status={task.status} now={now} compact={compact} />
+                  {doneOnMs !== null && (
+                    <span
+                      className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded bg-emerald-100/80 px-1 py-px text-[10px] font-medium text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
+                      data-testid="card-done-date"
+                    >
+                      {t("card.doneOn", { date: formatDoneDate(doneOnMs, lang) })}
+                    </span>
+                  )}
                   {commentCount > 0 && (
                     <span className="inline-flex items-center gap-0.5 text-[10px] text-muted-foreground" title={t("card.commentsCount", { n: commentCount })}>
                       <MessageSquare className="h-2.5 w-2.5" /> {commentCount}

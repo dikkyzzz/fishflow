@@ -31,6 +31,8 @@ interface UiModalState {
   editingTaskId: string | null;
   deletingTaskId: string | null;
   completingTaskId: string | null;
+  /** v1.4.2: done-task reports & archive dialog */
+  doneReportsOpen: boolean;
   /** Optional drop position index among siblings excluding active task when completing via drag-drop */
   completingDropIndex: number | null;
 }
@@ -68,6 +70,8 @@ interface SettingsStoreState {
   closeDeleteTask: () => void;
   openCompleteTask: (taskId: string, dropIndexInOthers?: number | null) => void;
   closeCompleteTask: () => void;
+  openDoneReports: () => void;
+  closeDoneReports: () => void;
 }
 
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
@@ -100,6 +104,7 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
     editingTaskId: null,
     deletingTaskId: null,
     completingTaskId: null,
+    doneReportsOpen: false,
     completingDropIndex: null,
   },
   hydrated: false,
@@ -288,6 +293,9 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
     set((s) => ({
       ui: { ...s.ui, completingTaskId: null, completingDropIndex: null },
     })),
+
+  openDoneReports: () => set((s) => ({ ui: { ...s.ui, doneReportsOpen: true } })),
+  closeDoneReports: () => set((s) => ({ ui: { ...s.ui, doneReportsOpen: false } })),
 }));
 
 export { onExternalAlwaysOnTopChange } from "@/desktop/window";

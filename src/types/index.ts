@@ -121,7 +121,14 @@ export interface FilterState {
   sortMode: SortMode;
   /** "all" | "me" | "unassigned" | specific userId */
   assigneeFilter: string;
+  /** v1.4.2: filter done tasks by their completion date (completedAt). */
+  doneDate: DoneDateFilter;
+  /** v1.4.2: local YYYY-MM-DD when doneDate === "date". */
+  doneDateValue: string;
 }
+
+/** v1.4.2: done-column completion-date filter. */
+export type DoneDateFilter = "all" | "today" | "week" | "date";
 
 export type ShortcutPreset = "Ctrl+Shift+Space" | "Ctrl+Alt+T" | "Ctrl+Shift+J";
 
@@ -181,6 +188,8 @@ export const DEFAULT_FILTER_STATE: FilterStateSnapshot = {
   deadline: "all",
   sortMode: "manual",
   assigneeFilter: "all",
+  doneDate: "all",
+  doneDateValue: "",
 };
 
 // ---- Cloud collaboration & auth domain types ----

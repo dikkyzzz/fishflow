@@ -155,3 +155,23 @@ export async function saveProofFileDownload(name: string, dataBase64: string): P
   await invoke("save_proof_file", { name, dataBase64, destPath: dest });
   return true;
 }
+
+/** v1.4.2: save a text file (CSV archive export) via the native save dialog. */
+export async function saveCsvDownload(name: string, csvText: string): Promise<boolean> {
+  if (!isTauriRuntime()) {
+    const blob = new Blob([csvText], { type: "text/csv;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    a.click();
+    URL.revokeObjectURL(a.href);
+    return true;
+  }
+  const dest = await save({ defaultPath: name, title: "Ekspor CSV" });
+  if (!dest) return false;
+  const bytes = new TextEncoder().encode(csvText);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
+  await invoke("save_proof_file", { name, dataBase64: btoa(binary), destPath: dest });
+  return true;
+}

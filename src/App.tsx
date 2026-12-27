@@ -11,6 +11,7 @@ import {
   TaskDetailDialog,
 } from "@/components/TaskDialogs";
 import { CompleteTaskDialog } from "@/components/CompleteTaskDialog";
+import { DoneReportsDialog } from "@/components/DoneReportsDialog";
 import { SettingsDialog } from "@/components/SettingsDialog";
 import { GoogleLoginDialog } from "@/components/GoogleLoginDialog";
 import { CreateGroupDialog, GroupManageDialog, JoinGroupDialog } from "@/components/GroupDialogs";
@@ -293,6 +294,7 @@ export function App() {
         <TaskDetailDialog />
         <DeleteTaskDialog />
         <CompleteTaskDialog />
+        <DoneReportsDialog />
         <SettingsDialog />
         <GoogleLoginDialog />
         <CreateGroupDialog />

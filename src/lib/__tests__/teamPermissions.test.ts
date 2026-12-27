@@ -48,6 +48,8 @@ const baseFilter = {
   deadline: "all" as const,
   sortMode: "manual" as const,
   assigneeFilter: "all",
+  doneDate: "all" as const,
+  doneDateValue: "",
 };
 
 describe("role permissions (server matrix mirror)", () => {
