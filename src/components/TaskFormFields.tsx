@@ -121,9 +121,9 @@ export function DeadlinePicker({ value, onChange, disabled = false }: DeadlinePi
           type="time"
           aria-label={t("taskForm.deadlineTime")}
           value={timePart}
-          disabled={!datePart}
+          disabled={disabled || !datePart}
           onChange={(e) => {
-            if (datePart) onChange(`${datePart}T${e.target.value || "17:00"}`);
+            if (!disabled && datePart) onChange(`${datePart}T${e.target.value || "17:00"}`);
           }}
           className="w-28"
         />

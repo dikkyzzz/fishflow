@@ -385,6 +385,21 @@ def run():
 
         code_noauth = H.http_status(dl_url, token=None)[0]
         assert code_noauth == 401, f"Unauthenticated download must be 401, got {code_noauth}"
+
+        # v1.4.1 CORS regression: the WebView itself must be able to fetch the proof
+        # file cross-origin — this is the exact path the "Buka"/download buttons use,
+        # which failed with "Failed to fetch" before the Access-Control-Allow-Origin fix.
+        in_page = cdp_a.eval(
+            f"""(async () => {{
+                try {{
+                    const r = await fetch("{dl_url}", {{ headers: {{ Authorization: "Bearer {s_a['token']}" }} }});
+                    if (!r.ok) return "HTTP " + r.status;
+                    return (await r.arrayBuffer()).byteLength;
+                }} catch (e) {{ return "FETCH-ERR: " + (e && e.message); }}
+            }})()""",
+            await_promise=True,
+        )
+        assert in_page == len(png_bytes), f"In-page WebView fetch of proof file failed (CORS?): {in_page!r}"
         print("   OK [Check 3]: Real file uploaded to cloud, live-synced to Owner, proof card rendered, exact bytes downloaded & auth enforced")
 
         # ---- Check 4: Card '...' menu -> Done with bare-domain link ----

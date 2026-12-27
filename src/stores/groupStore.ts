@@ -36,7 +36,7 @@ import { setSessionContext } from "@/lib/sessionContext";
 import { hasCompletedTour } from "@/stores/tourStore";
 import { canManageColumns } from "@/lib/permissions";
 import { useTourStore } from "@/stores/tourStore";
-import { nextUnreadChatCount } from "@/lib/chatUnread";
+import { countUnreadFromHistory, loadLastChatReadMs, nextUnreadChatCount, persistChatRead } from "@/lib/chatUnread";
 
 type ConnectionStatus = "offline" | "connecting" | "online" | "reconnecting";
 
@@ -190,9 +190,18 @@ async function loadGroupSideData(set: (partial: Partial<GroupStoreState>) => voi
     ]);
     if (get().activeGroupId !== groupId) return;
     const groups = get().groups.map((g) => (g.id === groupRes.group.id ? { ...g, ...groupRes.group } : g));
+    // v1.4.1: restore the unread badge from history — messages that arrived while
+    // the app was closed still count (persisted per-group last-read timestamp).
+    const stateNow = get();
+    const chatVisible = stateNow.rightPanelOpen && stateNow.rightPanelTab === "chat";
+    const unread = chatVisible
+      ? 0
+      : countUnreadFromHistory(msgRes.messages, stateNow.user?.id ?? null, loadLastChatReadMs(groupId));
+    if (chatVisible) persistChatRead(groupId, msgRes.messages);
     set({
       messages: msgRes.messages.map((m) => ({ ...m, userRole: resolveChatRole(m, groups) })),
       logs: logRes.entries,
+      unreadChatCount: unread,
     });
     updateGroupInList(set, get, groupRes.group);
   } catch (err) {
@@ -317,6 +326,8 @@ function connectWebSocket(set: (partial: Partial<GroupStoreState>) => void, get:
           const exists = prev.some((x) => x.id === m.id || (m.clientId && x.clientId === m.clientId));
           const nextList = exists ? prev.map((x) => (x.id === m.id || (m.clientId && x.clientId === m.clientId) ? m : x)) : [...prev, m];
           const stateNow = get();
+          const chatVisible = stateNow.rightPanelOpen && stateNow.rightPanelTab === "chat";
+          if (chatVisible) persistChatRead(m.groupId, nextList);
           set({
             messages: nextList.slice(-300),
             unreadChatCount: nextUnreadChatCount({
@@ -417,9 +428,9 @@ function connectWebSocket(set: (partial: Partial<GroupStoreState>) => void, get:
         void get().refreshGroups();
         if (gid === currentGroupId) {
           const labelMap: Record<string, { id: string; en: string }> = {
-            owner: { id: "Pemilik", en: "Owner" },
+            owner: { id: "Admin", en: "Admin" },
             lead: { id: "Ketua Tim", en: "Team Lead" },
-            staff: { id: "Staf", en: "Staff" },
+            staff: { id: "Anggota Tim", en: "Team Member" },
             viewer: { id: "Pengamat", en: "Viewer" },
           };
           const entry = labelMap[newRole || ""] || labelMap.staff;
@@ -553,6 +564,32 @@ async function sendBoardOpViaTransport(
   }
 }
 
+// ---------------------------------------------------------------------------
+// v1.4.1: remember the last active cloud group so a restart returns to the
+// team board — this is also what makes offline chat messages surface as the
+// unread badge immediately on relaunch (instead of landing on Personal).
+// ---------------------------------------------------------------------------
+const LAST_CLOUD_GROUP_KEY = "taskflow.lastCloudGroup.v1";
+
+function loadLastCloudGroupId(): string | null {
+  try {
+    if (typeof localStorage === "undefined") return null;
+    return localStorage.getItem(LAST_CLOUD_GROUP_KEY) || null;
+  } catch {
+    return null;
+  }
+}
+
+function saveLastCloudGroupId(groupId: string | null): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    if (groupId) localStorage.setItem(LAST_CLOUD_GROUP_KEY, groupId);
+    else localStorage.removeItem(LAST_CLOUD_GROUP_KEY);
+  } catch {
+    // storage unavailable — restore simply stays disabled
+  }
+}
+
 export const useGroupStore = create<GroupStoreState>((set, get) => ({
   hydrated: false,
   serverUrl: "http://127.0.0.1:8787",
@@ -613,6 +650,23 @@ export const useGroupStore = create<GroupStoreState>((set, get) => ({
     }
 
     await get().checkServerConnection();
+
+    // v1.4.1: return to the last active cloud group (membership verified) so the
+    // board — and the offline-message unread badge — is right there on relaunch.
+    const lastGroupId = loadLastCloudGroupId();
+    if (
+      lastGroupId &&
+      lastGroupId !== PERSONAL_GROUP_ID &&
+      get().token &&
+      get().groups.some((g) => g.id === lastGroupId)
+    ) {
+      try {
+        await get().selectCloudGroup(lastGroupId);
+      } catch {
+        // fall back to the Personal board silently
+      }
+    }
+
     set({ hydrated: true });
 
     // Resume a deep-link auto-join that arrived before stored session finished hydrating
@@ -1024,6 +1078,7 @@ export const useGroupStore = create<GroupStoreState>((set, get) => ({
       logs: [],
       unreadChatCount: 0,
     });
+    saveLastCloudGroupId(null);
     await useTaskStore.getState().hydrate();
     await useTaskStore.getState().loadLocalLogs();
   },
@@ -1060,6 +1115,7 @@ export const useGroupStore = create<GroupStoreState>((set, get) => ({
       await loadGroupSideData(set, get, groupId);
       setSessionContext(get().user, groupsForDirectory(get, groupId));
       connectWebSocket(set, get);
+      saveLastCloudGroupId(groupId);
     } catch (err) {
       set({ connectionStatus: "offline" });
       useTaskStore.setState({ loading: false });
@@ -1123,14 +1179,24 @@ export const useGroupStore = create<GroupStoreState>((set, get) => ({
     }
   },
 
-  markChatRead: () => set({ unreadChatCount: 0 }),
+  markChatRead: () => {
+    persistChatRead(get().activeGroupId, get().messages);
+    set({ unreadChatCount: 0 });
+  },
   setRightPanelOpen: (open) => {
+    const wasOpen = get().rightPanelOpen;
     set({ rightPanelOpen: open });
-    if (open && get().rightPanelTab === "chat") set({ unreadChatCount: 0 });
+    if ((open && get().rightPanelTab === "chat") || (!open && wasOpen && get().rightPanelTab === "chat")) {
+      persistChatRead(get().activeGroupId, get().messages);
+      set({ unreadChatCount: 0 });
+    }
   },
   setRightPanelTab: (tab) => {
     set({ rightPanelTab: tab });
-    if (tab === "chat") set({ unreadChatCount: 0 });
+    if (tab === "chat") {
+      persistChatRead(get().activeGroupId, get().messages);
+      set({ unreadChatCount: 0 });
+    }
   },
   setAuthDialogOpen: (open) => set({ authDialogOpen: open }),
   setGroupManageOpen: (open) => set({ groupManageOpen: open }),

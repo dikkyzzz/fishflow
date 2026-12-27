@@ -21,11 +21,11 @@ export function normalizeRole(role) {
 export function roleLabelId(role) {
   switch (role) {
     case "owner":
-      return "Pemilik";
+      return "Admin";
     case "lead":
       return "Ketua Tim";
     case "staff":
-      return "Staf";
+      return "Anggota Tim";
     case "viewer":
       return "Pengamat";
     default:
@@ -93,9 +93,9 @@ export function isTaskPic(task, userId) {
   return Boolean(id) && taskAssigneeIds(task).includes(id);
 }
 
-export function canStaffTouchTask(userId, task) {
-  // v1.4.0: staff may edit the description of tasks without a PIC, and of tasks where they are one of the PICs.
-  return !hasTaskAssignee(task) || isTaskPic(task, userId);
+/** Whether userId created this task (createdById is stamped by the server on task.create). */
+export function isTaskCreator(userId, task) {
+  return Boolean(userId) && String(task.createdById || "") === String(userId);
 }
 
 export function canMoveTaskToStatus(role, userId, task, nextStatus, requireDoneApproval) {
@@ -246,12 +246,12 @@ export function assertBoardOpAllowed({ role, userId, board, group, op, payload, 
     if (role === "staff") {
       if (hasTaskAssignee(task) && !isTaskPic(task, userId)) {
         throw new PermissionError(
-          "Task ini sudah memiliki PIC lain — bagi Staf bersifat komentar saja. Perpindahan dilakukan oleh PIC task, Pemilik, atau Ketua Tim.",
+          "Task ini sudah memiliki PIC lain — bagi Anggota Tim bersifat komentar saja. Perpindahan dilakukan oleh PIC task, Admin, atau Ketua Tim.",
         );
       }
       if (nextStatus !== task.status && nextStatus === "done" && requireDoneApproval) {
         throw new PermissionError(
-          "Pemindahan task ke Selesai memerlukan persetujuan Ketua Tim atau Pemilik.",
+          "Pemindahan task ke Selesai memerlukan persetujuan Ketua Tim atau Admin.",
         );
       }
       return;
@@ -275,10 +275,10 @@ export function assertBoardOpAllowed({ role, userId, board, group, op, payload, 
         }
       }
       if (role === "staff" && createAssignees.some((aid) => aid !== userId)) {
-        throw new PermissionError("Staf hanya dapat menetapkan PIC ke dirinya sendiri. Serahkan pembagian PIC kepada Ketua Tim.");
+        throw new PermissionError("Anggota Tim hanya dapat menetapkan PIC ke dirinya sendiri. Serahkan pembagian PIC kepada Ketua Tim.");
       }
       if (role === "staff" && t.status === "done" && requireDoneApproval) {
-        throw new PermissionError("Pemindahan task ke Selesai memerlukan persetujuan Ketua Tim atau Pemilik.");
+        throw new PermissionError("Pemindahan task ke Selesai memerlukan persetujuan Ketua Tim atau Admin.");
       }
       if (t.status === "done") assertProofViaCompleteOp("todo");
       return;
@@ -325,15 +325,18 @@ export function assertBoardOpAllowed({ role, userId, board, group, op, payload, 
           assigneeChanged;
         if (metaChanged) {
           throw new PermissionError(
-            "Staf tidak dapat mengubah judul, prioritas, tenggat, atau PIC. Tulis usulan Anda di catatan atau komentar.",
+            "Anggota Tim tidak dapat mengubah judul, prioritas, tenggat, atau PIC. Tulis usulan Anda di kolom komentar.",
           );
         }
         if (p.position !== undefined && p.position !== prev.position && hasTaskAssignee(prev) && !isTaskPic(prev, userId)) {
-          throw new PermissionError("Staf tidak dapat mengubah urutan kartu task yang PIC-nya bukan diri sendiri.");
+          throw new PermissionError("Anggota Tim tidak dapat mengubah urutan kartu task yang PIC-nya bukan diri sendiri.");
         }
         if (p.description !== undefined && p.description !== prev.description) {
-          if (!canStaffTouchTask(userId, prev)) {
-            throw new PermissionError("Task yang sudah memiliki PIC bersifat komentar saja bagi Staf. Gunakan kolom komentar untuk memberi masukan.");
+          // v1.4.1: catatan (description) hanya boleh diubah Admin, Ketua Tim, atau pembuat task.
+          if (!isTaskCreator(userId, prev)) {
+            throw new PermissionError(
+              "Catatan task hanya dapat diubah oleh Admin, Ketua Tim, atau pembuat task. Gunakan kolom komentar untuk memberi masukan.",
+            );
           }
         }
       }
@@ -342,7 +345,7 @@ export function assertBoardOpAllowed({ role, userId, board, group, op, payload, 
 
     case "task.delete": {
       if (!canDeleteTask(role)) {
-        throw new PermissionError("Staf tidak dapat menghapus task. Hubungi Ketua Tim atau Pemilik untuk membatalkan task.");
+        throw new PermissionError("Anggota Tim tidak dapat menghapus task. Hubungi Ketua Tim atau Admin untuk membatalkan task.");
       }
       return;
     }
@@ -380,7 +383,7 @@ export function assertBoardOpAllowed({ role, userId, board, group, op, payload, 
         if (role === "staff" && hasTaskAssignee(prev) && !isTaskPic(prev, userId)) {
           if (u.position !== undefined && u.position !== prev.position) {
             if (mainId && u.id === mainId) assertCanMoveTask(prev, nextStatus);
-            else throw new PermissionError("Staf tidak dapat mengubah posisi kartu task yang PIC-nya bukan diri sendiri.");
+            else throw new PermissionError("Anggota Tim tidak dapat mengubah posisi kartu task yang PIC-nya bukan diri sendiri.");
           }
         }
       }
@@ -392,7 +395,7 @@ export function assertBoardOpAllowed({ role, userId, board, group, op, payload, 
     case "board.merge":
     case "board.snapshot": {
       if (!canManageColumns(role)) {
-        throw new PermissionError("Hanya Pemilik atau Ketua Tim yang dapat mengubah susunan kolom atau menggabungkan/menimpa papan.");
+        throw new PermissionError("Hanya Admin atau Ketua Tim yang dapat mengubah susunan kolom atau menggabungkan/menimpa papan.");
       }
       return;
     }

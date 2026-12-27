@@ -127,11 +127,15 @@ describe("role permissions (server matrix mirror)", () => {
     expect(canMoveTask("staff", "staff-1", mine, "done", true)).toBe(false);
     expect(canMoveTask("lead", "lead-1", other, "done", true)).toBe(true);
 
-    // Fields: staff edits description on their own PIC tasks or unassigned ones; always can comment
-    expect(canEditTaskField("staff", "staff-1", mine, "description")).toBe(true);
-    expect(canEditTaskField("staff", "staff-1", unassigned, "description")).toBe(true);
+    // Fields (v1.4.1): staff edits description ONLY on tasks they created; always can comment
+    expect(canEditTaskField("staff", "staff-1", mine, "description")).toBe(false);
+    expect(canEditTaskField("staff", "staff-1", unassigned, "description")).toBe(false);
     expect(canEditTaskField("staff", "staff-1", other, "description")).toBe(false);
-    expect(canEditTaskField("staff", "other-2", task("c", { createdById: "other-2", assigneeId: "lead-1" }), "description")).toBe(false);
+    const ownCreation = task("own", { createdById: "staff-1", assigneeId: null });
+    expect(canEditTaskField("staff", "staff-1", ownCreation, "description")).toBe(true);
+    expect(canEditTaskField("lead", "lead-1", mine, "description")).toBe(true);
+    expect(canEditTaskField("owner", "owner-1", mine, "description")).toBe(true);
+    expect(canEditTaskField("staff", "other-2", task("c", { createdById: "other-2", assigneeId: "lead-1" }), "description")).toBe(true);
     expect(canEditTaskField("staff", "staff-1", mine, "title")).toBe(false);
     expect(canEditTaskField("staff", "staff-1", mine, "priority")).toBe(false);
     expect(canEditTaskField("staff", "staff-1", mine, "assignee")).toBe(false);
@@ -262,15 +266,21 @@ describe("claim & multi-PIC rules", () => {
       ]),
     });
     const legacy = task("t2", { assigneeId: "u1", assigneeName: "Budi" });
-    // v1.4.0: u1 is one of the PICs -> may drag/reorder and edit description
+    // v1.4.0: u1 is one of the PICs -> may drag/reorder; v1.4.1: description only for the creator
     for (const t of [multi, legacy]) {
       expect(canDragTask("staff", "u1", t)).toBe(true);
       expect(canStaffMoveHere("staff", "u1", t, "in_progress", false).ok).toBe(true);
       expect(canMoveTask("staff", "u1", t, "todo", false)).toBe(true);
-      expect(canEditTaskField("staff", "u1", t, "description")).toBe(true);
+      expect(canEditTaskField("staff", "u1", t, "description")).toBe(false);
       expect(canEditTaskField("staff", "u1", t, "title")).toBe(false);
       expect(canEditTaskField("staff", "u1", t, "comment")).toBe(true);
     }
+    // ...unless the staff member is the task's creator
+    const createdByU1 = task("t3", { assigneeId: "u1", assigneeName: "Budi", createdById: "u1" });
+    expect(canEditTaskField("staff", "u1", createdByU1, "description")).toBe(true);
+    // v1.4.1: creator may edit even when someone else is the PIC; a non-creator never may
+    expect(canEditTaskField("staff", "other-2", task("c", { createdById: "other-2", assigneeId: "lead-1" }), "description")).toBe(true);
+    expect(canEditTaskField("staff", "staff-1", task("c2", { createdById: "other-2", assigneeId: "lead-1" }), "description")).toBe(false);
     // u3 is NOT a PIC -> comment-only on both
     for (const t of [multi, legacy]) {
       expect(canDragTask("staff", "u3", t)).toBe(false);

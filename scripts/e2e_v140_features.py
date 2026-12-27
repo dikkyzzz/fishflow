@@ -9,6 +9,8 @@ Covers the seven headline features:
   5. Credit footer (© FishFlow — dikkyzzz + GitHub link) in Settings
   6. Group performance statistics tab in the collaboration panel
   7. Subtle fish/wave brand motif on the board background and task cards
+  8. v1.4.1: staff cannot edit catatan/Jam Deadline of others' tasks (creator-only catatan),
+     and the chat unread badge counts messages that arrived while the app was closed.
 
 Usage:
   python scripts/e2e_v140_features.py [path-to-fishflow.exe]
@@ -712,7 +714,123 @@ def run():
         cdp_a.screenshot("07-motif-dark-560x420.png")
         print("   OK: fish/wave motif present (light + dark variants), titles readable at 560x420")
 
-        print("\nALL v1.4.0 FEATURE E2E CHECKS PASSED!")
+        # ---------- v1.4.1: description/deadline gating + offline chat badge ----------
+        print("13. v1.4.1: staff cannot edit catatan or Jam Deadline of other people's tasks...")
+        cdp_a.eval(
+            "window.__TAURI_INTERNALS__.invoke('plugin:window|set_size', { label: 'main', value: { Logical: { width: 1000, height: 700 } } })",
+            await_promise=True,
+        )
+        time.sleep(0.5)
+        if cdp_a.eval("document.documentElement.classList.contains('dark')"):
+            set_theme_via_settings(cdp_a, "Terang")
+
+        token_b2 = stored_session(WORK / "inst-b")["token"]
+        # 13a. HTTP: staff cannot change the description (catatan) of an owner-created task...
+        code_desc = http_status(
+            f"{server_url}/groups/{group_id}/ops",
+            token=token_b2,
+            method="POST",
+            body={"op": "task.update", "payload": {"id": ekspedisi["id"], "patch": {"description": "dicuri staf"}}},
+        )[0]
+        assert code_desc == 403, f"Staff must NOT edit catatan of someone else's task (got {code_desc})"
+        # ...and still cannot change the title, even on a task they created themselves.
+        # 13b. Staff creates her own task -> she IS the creator -> description edits allowed.
+        own_task = {
+            "id": "v141-sinta-own",
+            "title": "Catatan Sinta Sendiri",
+            "description": "",
+            "status": "todo",
+            "priority": "medium",
+            "deadline": None,
+            "position": "a7",
+            "createdAt": "2026-01-01T00:00:00.000Z",
+            "updatedAt": "2026-01-01T00:00:00.000Z",
+        }
+        code_create = http_status(
+            f"{server_url}/groups/{group_id}/ops", token=token_b2, method="POST",
+            body={"op": "task.create", "payload": {"task": own_task}},
+        )[0]
+        assert code_create == 200, f"Staff should create a task (got {code_create})"
+        code_title_own = http_status(
+            f"{server_url}/groups/{group_id}/ops", token=token_b2, method="POST",
+            body={"op": "task.update", "payload": {"id": "v141-sinta-own", "patch": {"title": "ganti judul"}}},
+        )[0]
+        assert code_title_own == 403, f"Staff must NOT edit titles even on own tasks (got {code_title_own})"
+        code_own_desc = http_status(
+            f"{server_url}/groups/{group_id}/ops", token=token_b2, method="POST",
+            body={"op": "task.update", "payload": {"id": "v141-sinta-own", "patch": {"description": "Catatan dari pembuat task"}}},
+        )[0]
+        assert code_own_desc == 200, f"Creator (staff) must be able to edit own catatan (got {code_own_desc})"
+        code_deadline = http_status(
+            f"{server_url}/groups/{group_id}/ops", token=token_b2, method="POST",
+            body={"op": "task.update", "payload": {"id": "v141-sinta-own", "patch": {"deadline": "2026-12-31T08:00"}}},
+        )[0]
+        assert code_deadline == 403, f"Staff must NOT change deadline (incl. Jam) (got {code_deadline})"
+        print("   OK: HTTP catatan rules (creator-only) + deadline lock enforced by server")
+
+        # 13c. UI: staff edit dialog locks catatan + the whole deadline row (Jam included)
+        cdp_b.click_selector('div[aria-label="Task: Ekspedisi Timur"]')
+        wait_until("B: edit dialog open", lambda: cdp_b.eval("document.getElementById('task-title')?.value === 'Ekspedisi Timur'"))
+        assert cdp_b.eval("document.getElementById('task-description')?.disabled === true"), "Catatan must be locked for staff on others' tasks"
+        assert cdp_b.eval("document.querySelector('input[aria-label=\"Tanggal tenggat\"]')?.disabled === true"), "Deadline date must be locked for staff"
+        assert cdp_b.eval("document.querySelector('input[aria-label=\"Jam tenggat\"]')?.disabled === true"), "Jam tenggat must be locked for staff (v1.4.1 fix)"
+        assert cdp_b.eval("document.querySelector('[data-testid=\"deadline-period-picker\"]') === null"), "Pagi/Sore picker must be hidden for staff"
+        cdp_b.screenshot("08-v141-staff-locked-fields.png")
+        press_escape(cdp_b)
+        wait_until("B: edit dialog closed", lambda: cdp_b.eval("document.getElementById('task-title') === null"))
+
+        # 13d. UI: on her OWN task the staff CAN type catatan (deadline stays locked)
+        cdp_b.click_selector('div[aria-label="Task: Catatan Sinta Sendiri"]')
+        wait_until("B: own-task dialog open", lambda: cdp_b.eval("document.getElementById('task-title')?.value === 'Catatan Sinta Sendiri'"))
+        assert cdp_b.eval("document.getElementById('task-description')?.disabled === false"), "Creator (staff) must be able to edit own catatan"
+        assert cdp_b.eval("document.querySelector('input[aria-label=\"Jam tenggat\"]')?.disabled === true"), "Jam tenggat stays locked for staff"
+        press_escape(cdp_b)
+        wait_until("B: own-task dialog closed", lambda: cdp_b.eval("document.getElementById('task-title') === null"))
+        print("   OK: UI locks catatan+Jam for staff, unlocks catatan for the creator")
+
+        # 13e. Chat badge must appear from HISTORY after a restart (offline messages count)
+        print("14. v1.4.1: chat unread badge survives restart (offline messages counted)...")
+        cdp_b.eval("setTimeout(() => window.__TAURI_INTERNALS__.invoke('quit_app'), 50); 'ok'")
+        deadline_quit = time.time() + 15
+        while time.time() < deadline_quit and proc_b.poll() is None:
+            time.sleep(0.3)
+        assert proc_b.poll() is not None, "Instance B did not quit cleanly"
+
+        # A's panel may still be open on the stats tab (step 9) — normalize: open it
+        # if closed, then switch to the chat tab before sending.
+        if cdp_a.eval("document.querySelector('[data-testid=\"collab-panel\"]') === null"):
+            cdp_a.click_selector('[data-testid="toggle-collab-panel"]')
+            wait_until("A: collab panel visible", lambda: cdp_a.eval("document.querySelector('[data-testid=\"collab-panel\"]') !== null"))
+        cdp_a.click_selector('[data-testid="panel-tab-chat"]')
+        wait_until("A: chat input visible", lambda: cdp_a.eval("document.querySelector('[data-testid=\"chat-input\"]') !== null"))
+        cdp_a.fill_input('[data-testid="chat-input"]', "Pesan saat Sinta offline!")
+        cdp_a.click_selector('[data-testid="chat-send-button"]')
+        token_a3 = stored_session(WORK / "inst-a")["token"]
+        wait_until(
+            "A offline message reaches server",
+            lambda: any(
+                "Pesan saat Sinta offline" in (m.get("text") or "")
+                for m in ((http_status(f"{server_url}/groups/{group_id}/messages", token=token_a3)[1] or {}).get("messages") or [])
+            ),
+            timeout=10,
+        )
+
+        proc_b, cdp_b = launch_app(WORK / "inst-b", port_b, f"{mock_base}/authorize/sinta", "Sinta(B2)")
+        wait_until(
+            "B2 back on cloud group",
+            lambda: "Tim Statistik Laut" in (cdp_b.eval("document.querySelector('[data-testid=\"group-switcher-trigger\"]')?.innerText") or ""),
+            timeout=25,
+        )
+        badge = wait_until(
+            "B2 unread badge appears from history without opening the panel",
+            lambda: cdp_b.eval("document.querySelector('[data-testid=\"unread-chat-badge\"]')?.textContent"),
+            timeout=15,
+        )
+        assert badge == "1", f"Expected offline unread badge '1', got {badge!r}"
+        cdp_b.screenshot("09-v141-offline-unread-badge.png")
+        print("   OK: message sent while B was closed shows unread badge '1' after relaunch")
+
+        print("\nALL v1.4.0/v1.4.1 FEATURE E2E CHECKS PASSED!")
     finally:
         for cdp in (cdp_a, cdp_b):
             if cdp is not None:

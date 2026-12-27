@@ -553,7 +553,8 @@ test("Full role matrix enforced on server (HTTP + WS): PIC, comments, viewer, ki
   });
   assert.equal(badAssign.status, 403);
 
-  // v1.4.0: Staff A IS the PIC of pic-task-1 -> CAN move / batch-move / edit description on own task
+  // v1.4.1: Staff A IS the PIC of pic-task-1 -> CAN move / batch-move, but CANNOT edit the
+  // description (only Admin, Ketua Tim, or the task creator may change catatan).
   assert.equal(
     (await api("POST", `/groups/${groupId}/ops`, staffA.token, {
       op: "task.move",
@@ -580,7 +581,8 @@ test("Full role matrix enforced on server (HTTP + WS): PIC, comments, viewer, ki
       op: "task.update",
       payload: { id: "pic-task-1", patch: { description: "Sedang disusun 70%" } },
     })).status,
-    200,
+    403,
+    "Staff who is not the task creator must NOT edit the description (v1.4.1)",
   );
   // Staff B (NOT the PIC) is still comment-only on this task
   assert.equal(
@@ -599,7 +601,7 @@ test("Full role matrix enforced on server (HTTP + WS): PIC, comments, viewer, ki
     200,
   );
 
-  // Unassigned task: staff CAN move it and edit its description
+  // Unassigned task: staff CAN move it; as its CREATOR, staff can also edit its description
   assert.equal(
     (await api("POST", `/groups/${groupId}/ops`, staffA.token, {
       op: "task.create",
@@ -620,6 +622,7 @@ test("Full role matrix enforced on server (HTTP + WS): PIC, comments, viewer, ki
       payload: { id: "unassigned-task", patch: { description: "Catatan tugas lepas" } },
     })).status,
     200,
+    "Task creator (staff) may edit the description of their own task",
   );
   // Once lead assigns staffB as PIC, staffA (not the PIC) can no longer move it — but staffB (the PIC) can
   // (staffB was kicked earlier by the lead-kick test, so rejoin first)
@@ -653,6 +656,24 @@ test("Full role matrix enforced on server (HTTP + WS): PIC, comments, viewer, ki
     })).status,
     200,
   );
+  // v1.4.1: a staff who did NOT create the task cannot edit its description, even unassigned;
+  // lead always can.
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/ops`, staffB.token, {
+      op: "task.update",
+      payload: { id: "unassigned-task", patch: { description: "Diubah staf lain" } },
+    })).status,
+    403,
+    "Staff who is not the creator must not edit another member's task description",
+  );
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/ops`, lead.token, {
+      op: "task.update",
+      payload: { id: "unassigned-task", patch: { description: "Catatan dari Ketua Tim" } },
+    })).status,
+    200,
+    "Lead may always edit descriptions",
+  );
   // Staff A CANNOT change title, priority, deadline, or assignee (test actual changes)
   await api("POST", `/groups/${groupId}/ops`, lead.token, {
     op: "task.update",
@@ -666,7 +687,7 @@ test("Full role matrix enforced on server (HTTP + WS): PIC, comments, viewer, ki
     assert.equal(res.status, 403, `Staff metadata patch ${JSON.stringify(patch)} must be rejected`);
   }
   // Unchanged fields in a full-form patch are allowed (value-diff comparison, not key presence)
-  // Note: description on assigned tasks must be unchanged for staff too.
+  // Note: the description stays "" (staff edits above were rejected) so including it unchanged is fine.
   const unchangedMeta = await api("POST", `/groups/${groupId}/ops`, staffA.token, {
     op: "task.update",
     payload: {

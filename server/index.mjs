@@ -1062,7 +1062,7 @@ export function createTaskFlowServer(options = {}) {
 
       // Public endpoints
       if (method === "GET" && pathname === "/health") {
-        return sendHttp(res, 200, { ok: true, service: "fishflow-cloud", version: "1.4.0", time: nowIso() });
+        return sendHttp(res, 200, { ok: true, service: "fishflow-cloud", version: "1.4.1", time: nowIso() });
       }
       if (method === "GET" && pathname === "/config") {
         return sendHttp(res, 200, {
@@ -1330,7 +1330,7 @@ export function createTaskFlowServer(options = {}) {
           });
         }
         if (method === "POST" && subPath === "rename") {
-          if (role !== "owner") return sendHttp(res, 403, { error: "Hanya Pemilik grup yang dapat mengganti nama grup" });
+          if (role !== "owner") return sendHttp(res, 403, { error: "Hanya Admin grup yang dapat mengganti nama grup" });
           const body = await readJsonBody(req);
           const name = String(body.name || "").trim().slice(0, 60);
           if (!name) return sendHttp(res, 400, { error: "Nama grup wajib diisi" });
@@ -1342,7 +1342,7 @@ export function createTaskFlowServer(options = {}) {
         }
         if (method === "POST" && subPath === "regenerate-code") {
           if (!canViewMainCode(role)) {
-            return sendHttp(res, 403, { error: "Hanya Pemilik atau Ketua Tim yang dapat membuat ulang kode undangan" });
+            return sendHttp(res, 403, { error: "Hanya Admin atau Ketua Tim yang dapat membuat ulang kode undangan" });
           }
           const body = await readJsonBody(req).catch(() => ({}));
           const kind = body?.kind === "viewer" ? "viewer" : "main";
@@ -1359,7 +1359,7 @@ export function createTaskFlowServer(options = {}) {
         }
         if (method === "POST" && subPath === "settings") {
           if (!canManageGroupWorkflow(role)) {
-            return sendHttp(res, 403, { error: "Hanya Pemilik atau Ketua Tim yang dapat mengubah pengaturan alur kerja grup" });
+            return sendHttp(res, 403, { error: "Hanya Admin atau Ketua Tim yang dapat mengubah pengaturan alur kerja grup" });
           }
           const body = await readJsonBody(req);
           if (typeof body.requireDoneApproval === "boolean") {
@@ -1401,6 +1401,9 @@ export function createTaskFlowServer(options = {}) {
             "Content-Type": frow.mime || "application/octet-stream",
             "Content-Length": String(buf.length),
             "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(frow.name)}`,
+            // The desktop WebView fetches this cross-origin with an Authorization
+            // header — without CORS the response is blocked ("Failed to fetch").
+            "Access-Control-Allow-Origin": "*",
             "X-Content-Type-Options": "nosniff",
             "Cache-Control": "private, no-store",
           });
@@ -1414,13 +1417,13 @@ export function createTaskFlowServer(options = {}) {
           const targetRole = getRole(groupId, targetId);
           if (!targetRole) return sendHttp(res, 404, { error: "Anggota tidak ditemukan di grup ini" });
           if (nextRole === "owner") {
-            return sendHttp(res, 400, { error: "Gunakan endpoint transfer kepemilikan untuk memindahkan peran Pemilik" });
+            return sendHttp(res, 400, { error: "Gunakan endpoint transfer kepemilikan untuk memindahkan peran Admin" });
           }
           if (!canSetMemberRole(role, nextRole)) {
-            return sendHttp(res, 403, { error: "Hanya Pemilik grup yang dapat mengubah peran anggota" });
+            return sendHttp(res, 403, { error: "Hanya Admin grup yang dapat mengubah peran anggota" });
           }
           if (targetRole === "owner") {
-            return sendHttp(res, 400, { error: "Peran Pemilik hanya dapat dipindahkan melalui Transfer Kepemilikan" });
+            return sendHttp(res, 400, { error: "Peran Admin hanya dapat dipindahkan melalui Transfer Kepemilikan" });
           }
           db.prepare("UPDATE members SET role = ? WHERE group_id = ? AND user_id = ?").run(nextRole, groupId, targetId);
           const targetUser = getUserById(targetId);
@@ -1447,13 +1450,13 @@ export function createTaskFlowServer(options = {}) {
         }
         if (method === "POST" && subPath === "transfer-ownership") {
           if (role !== "owner") {
-            return sendHttp(res, 403, { error: "Hanya Pemilik saat ini yang dapat mentransfer kepemilikan grup" });
+            return sendHttp(res, 403, { error: "Hanya Admin saat ini yang dapat mentransfer kepemilikan grup" });
           }
           const body = await readJsonBody(req);
           const targetId = String(body.userId || "");
           const targetRole = getRole(groupId, targetId);
           if (!targetRole || targetId === user.id) {
-            return sendHttp(res, 400, { error: "Pilih anggota lain di grup ini sebagai Pemilik baru" });
+            return sendHttp(res, 400, { error: "Pilih anggota lain di grup ini sebagai Admin baru" });
           }
           const targetUser = getUserById(targetId);
           const ts = nowIso();
@@ -1487,8 +1490,8 @@ export function createTaskFlowServer(options = {}) {
             return sendHttp(res, 403, {
               error:
                 role === "lead"
-                  ? "Ketua Tim hanya dapat mengeluarkan Staf atau Pengamat, bukan Pemilik atau sesama Ketua Tim."
-                  : "Hanya Pemilik atau Ketua Tim yang dapat mengeluarkan anggota.",
+                  ? "Ketua Tim hanya dapat mengeluarkan Anggota Tim atau Pengamat, bukan Admin atau sesama Ketua Tim."
+                  : "Hanya Admin atau Ketua Tim yang dapat mengeluarkan anggota.",
             });
           }
           const target = getUserById(targetId);
@@ -1509,7 +1512,7 @@ export function createTaskFlowServer(options = {}) {
         if (method === "POST" && subPath === "leave") {
           if (role === "owner") {
             return sendHttp(res, 400, {
-              error: "Anda adalah Pemilik grup. Transfer kepemilikan ke anggota lain terlebih dahulu, atau Hapus grup.",
+              error: "Anda adalah Admin grup. Transfer kepemilikan ke anggota lain terlebih dahulu, atau Hapus grup.",
             });
           }
           db.prepare("DELETE FROM members WHERE group_id = ? AND user_id = ?").run(groupId, user.id);
@@ -1522,7 +1525,7 @@ export function createTaskFlowServer(options = {}) {
           return sendHttp(res, 200, { ok: true });
         }
         if (method === "DELETE" && subPath === "") {
-          if (role !== "owner") return sendHttp(res, 403, { error: "Hanya Pemilik yang dapat membubarkan grup" });
+          if (role !== "owner") return sendHttp(res, 403, { error: "Hanya Admin yang dapat membubarkan grup" });
           broadcastToGroup(groupId, { type: "group-deleted", groupId });
           db.prepare("DELETE FROM groups WHERE id = ?").run(groupId);
           unsubscribeAllFromGroup(groupId);

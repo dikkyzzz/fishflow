@@ -85,9 +85,12 @@ export function canDragTask(
   return false;
 }
 
-/** Staff can edit `description` on tasks without a PIC, and on tasks where they are one of the PICs. */
+/**
+ * v1.4.1: staff may edit `description` ONLY on tasks they created.
+ * Admin/Ketua Tim can always edit; other staff use comments instead.
+ */
 export function canStaffEditDescription(userId: string | undefined, task: Task): boolean {
-  return !hasTaskAssignee(task) || isTaskPic(userId, task);
+  return Boolean(userId) && task.createdById === userId;
 }
 
 /** Whether a cloud group member may claim an unassigned task (visible claim proof). */
