@@ -30,6 +30,11 @@ import { sortByPosition } from "@/lib/ordering";
 import { createId } from "@/lib/utils";
 import { getCurrentLanguage, t } from "@/i18n";
 import { applyBoardOpToState } from "@/lib/cloudBoardReducer";
+import { setSessionContext } from "@/lib/sessionContext";
+import { hasCompletedTour } from "@/stores/tourStore";
+import { canManageColumns } from "@/lib/permissions";
+import { useTourStore } from "@/stores/tourStore";
+import type { GroupRole } from "@/types";
 
 type ConnectionStatus = "offline" | "connecting" | "online" | "reconnecting";
 
@@ -73,7 +78,10 @@ interface GroupStoreState {
   createGroup: (name: string) => Promise<CloudGroup | null>;
   joinGroup: (code: string) => Promise<CloudGroup | null>;
   renameGroup: (groupId: string, name: string) => Promise<boolean>;
-  regenerateInviteCode: (groupId: string) => Promise<void>;
+  regenerateInviteCode: (groupId: string, kind?: "main" | "viewer") => Promise<void>;
+  updateMemberRole: (groupId: string, userId: string, role: "lead" | "staff" | "viewer") => Promise<boolean>;
+  transferOwnership: (groupId: string, userId: string) => Promise<boolean>;
+  updateGroupSettings: (groupId: string, settings: { requireDoneApproval: boolean }) => Promise<boolean>;
   removeMember: (groupId: string, userId: string) => Promise<void>;
   leaveGroup: (groupId: string) => Promise<void>;
   deleteGroup: (groupId: string) => Promise<void>;
@@ -172,15 +180,43 @@ function updateGroupInList(
   get: () => GroupStoreState,
   partialGroup: Partial<CloudGroup> & { id: string },
 ) {
+  const nextUserId = get().user?.id;
   const groups = get().groups.map((g) => {
     if (g.id !== partialGroup.id) return g;
     const merged: CloudGroup = { ...g, ...partialGroup };
-    // Broadcasts sometimes carry role: null — keep the viewer's own membership role
-    merged.role = partialGroup.role ?? g.role;
+    // Keep viewer's own role synced from membership list when available
+    const selfMember = nextUserId ? merged.members?.find((m) => m.id === nextUserId) : undefined;
+    merged.role = selfMember?.role ?? partialGroup.role ?? g.role;
     if (partialGroup.members) merged.memberCount = partialGroup.members.length;
     return merged;
   });
+  const nextUser = get().user;
+  if (groups.length > 0) {
+    setSessionContext(
+      nextUser,
+      groups.flatMap((g) => g.members.map((m) => ({ id: m.id, name: m.name, picture: m.picture }))),
+    );
+  }
   set({ groups });
+}
+
+function setSessionWithContext(
+  set: (partial: Partial<GroupStoreState>) => void,
+  partial: Partial<GroupStoreState>,
+  user: UserProfile | null,
+) {
+  setSessionContext(user);
+  set({ ...partial, user });
+}
+
+function groupsForDirectory(get: () => GroupStoreState, groupId: string) {
+  const s = get();
+  const active = s.groups.find((g) => g.id === groupId);
+  return (active ? active.members : s.groups.flatMap((g) => g.members)).map((m) => ({
+    id: m.id,
+    name: m.name,
+    picture: m.picture,
+  }));
 }
 
 function connectWebSocket(set: (partial: Partial<GroupStoreState>) => void, get: () => GroupStoreState) {
@@ -227,13 +263,8 @@ function connectWebSocket(set: (partial: Partial<GroupStoreState>) => void, get:
       case "board-op": {
         const gid = String(msg.groupId);
         if (gid !== currentGroupId || currentGroupId === PERSONAL_GROUP_ID) return;
-        const origin = msg.originClientId as string | null | undefined;
-        const myClientId = getOrCreateClientInstanceId();
-        if (origin === myClientId) {
-          // Already applied optimistically on this client
-          set({ revision: Number(msg.revision) || get().revision });
-          return;
-        }
+        // Always apply server-normalized payload (idempotent reducer) so PIC names, comment ids,
+        // and other server-stamped fields converge on every client including the origin sender.
         applyRemoteBoardOp(msg.op as BoardOpName, (msg.payload || {}) as Record<string, unknown>);
         set({ revision: Number(msg.revision) || get().revision });
         break;
@@ -346,16 +377,41 @@ function connectWebSocket(set: (partial: Partial<GroupStoreState>) => void, get:
         break;
       }
 
+      case "membership-role-changed": {
+        const gid = String(msg.groupId || "");
+        const newRole = msg.role as GroupRole | undefined;
+        void get().refreshGroups();
+        if (gid === currentGroupId) {
+          const labelMap: Record<string, { id: string; en: string }> = {
+            owner: { id: "Pemilik", en: "Owner" },
+            lead: { id: "Ketua Tim", en: "Team Lead" },
+            staff: { id: "Staf", en: "Staff" },
+            viewer: { id: "Pengamat", en: "Viewer" },
+          };
+          const entry = labelMap[newRole || ""] || labelMap.staff;
+          toast.info(
+            getCurrentLanguage() === "en"
+              ? `Your role in this group is now ${entry.en}`
+              : `Peran Anda di grup ini kini ${entry.id}`,
+          );
+        }
+        break;
+      }
+
       case "op-rejected": {
         const gid = String(msg.groupId || "");
         const errorMsg = String(msg.error || "Operasi ditolak server");
         console.warn("[Cloud op rejected]", errorMsg);
+        toast.error(errorMsg, { id: `op-rejected-${gid}`, duration: 4500 });
         if (gid === currentGroupId && currentGroupId !== PERSONAL_GROUP_ID) {
           const { token, serverUrl } = get();
           if (token) {
             void cloudApi
               .getBoard(serverUrl, token, currentGroupId)
-              .then((board) => applyBoardFromServer(board.columns, board.tasks))
+              .then((board) => {
+                applyBoardFromServer(board.columns, board.tasks);
+                useGroupStore.setState({ revision: board.revision });
+              })
               .catch(() => {});
           }
         }
@@ -425,9 +481,17 @@ async function sendBoardOpViaTransport(
     if (res.board) useGroupStore.setState({ revision: res.board.revision });
     return true;
   } catch (err) {
-    toast.error(getCurrentLanguage() === "en" ? "Failed to sync group changes" : "Gagal mengirim perubahan ke grup", {
-      description: err instanceof Error ? err.message : String(err),
+    toast.error(err instanceof Error ? err.message : getCurrentLanguage() === "en" ? "Failed to sync group changes" : "Gagal mengirim perubahan ke grup", {
+      id: `http-op-fail-${activeGroupId}`,
+      description: undefined,
     });
+    const { token: tk, serverUrl: su } = get();
+    if (tk) {
+      cloudApi
+        .getBoard(su, tk, activeGroupId)
+        .then((board) => applyBoardFromServer(board.columns, board.tasks))
+        .catch(() => {});
+    }
     return false;
   }
 }
@@ -474,7 +538,7 @@ export const useGroupStore = create<GroupStoreState>((set, get) => ({
         } catch {
           // ignore
         }
-        set({ token: stored.token, user, serverUrl });
+        setSessionWithContext(set, { token: stored.token, serverUrl }, user);
         await saveStoredSession({ token: stored.token, user, serverUrl });
         await get().refreshGroups();
       } catch (err) {
@@ -566,11 +630,14 @@ export const useGroupStore = create<GroupStoreState>((set, get) => ({
       } catch {
         // ignore
       }
-      set({ token, user, signingIn: false, authDialogOpen: false });
+      setSessionWithContext(set, { token, signingIn: false, authDialogOpen: false }, user);
       await saveStoredSession({ token, user, serverUrl });
       await saveCloudPrefs({ serverUrl, googleClientId: clientId });
       toast.success(`${t("auth.loginSuccess")} — ${user.name}`);
       await get().refreshGroups();
+      if (!hasCompletedTour(user.id)) {
+        setTimeout(() => useTourStore.getState().start(user.id), 700);
+      }
       return true;
     } catch (err) {
       set({ signingIn: false });
@@ -601,14 +668,14 @@ export const useGroupStore = create<GroupStoreState>((set, get) => ({
     } catch {
       // ignore
     }
-    set({
+    useTourStore.getState().stop();
+    setSessionWithContext(set, {
       token: null,
-      user: null,
       groups: [],
       messages: [],
       logs: [],
       connectionStatus: "offline",
-    });
+    }, null);
     toast.success(t("auth.signedOut"));
   },
 
@@ -621,6 +688,10 @@ export const useGroupStore = create<GroupStoreState>((set, get) => ({
     set({ groupsLoading: true });
     try {
       const { groups } = await cloudApi.listGroups(serverUrl, token);
+      setSessionContext(
+        get().user,
+        groups.flatMap((g) => g.members.map((m) => ({ id: m.id, name: m.name, picture: m.picture }))),
+      );
       set({ groups, groupsLoading: false });
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: "subscribe", groupIds: groups.map((g) => g.id) }));
@@ -700,15 +771,56 @@ export const useGroupStore = create<GroupStoreState>((set, get) => ({
     }
   },
 
-  regenerateInviteCode: async (groupId) => {
+  regenerateInviteCode: async (groupId, kind = "main") => {
     const { token, serverUrl } = get();
     if (!token) return;
     try {
-      const { group } = await cloudApi.regenerateCode(serverUrl, token, groupId);
+      const { group } = await cloudApi.regenerateCode(serverUrl, token, groupId, kind);
       updateGroupInList(set, get, group);
       toast.success(t("group.codeReset"));
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Gagal mengganti kode undangan");
+    }
+  },
+
+  updateMemberRole: async (groupId, userId, role) => {
+    const { token, serverUrl } = get();
+    if (!token) return false;
+    try {
+      const { group } = await cloudApi.updateMemberRole(serverUrl, token, groupId, userId, role);
+      updateGroupInList(set, get, group);
+      toast.success(t("group.roleUpdated"));
+      return true;
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : t("group.roleUpdateFailed"));
+      return false;
+    }
+  },
+
+  transferOwnership: async (groupId, userId) => {
+    const { token, serverUrl } = get();
+    if (!token) return false;
+    try {
+      const { group } = await cloudApi.transferOwnership(serverUrl, token, groupId, userId);
+      updateGroupInList(set, get, group);
+      toast.success(t("group.ownershipTransferred"));
+      return true;
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : t("group.transferFailed"));
+      return false;
+    }
+  },
+
+  updateGroupSettings: async (groupId, settings) => {
+    const { token, serverUrl } = get();
+    if (!token) return false;
+    try {
+      const { group } = await cloudApi.updateGroupSettings(serverUrl, token, groupId, settings);
+      updateGroupInList(set, get, group);
+      return true;
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : t("group.settingsUpdateFailed"));
+      return false;
     }
   },
 
@@ -798,6 +910,7 @@ export const useGroupStore = create<GroupStoreState>((set, get) => ({
       });
 
       await loadGroupSideData(set, get, groupId);
+      setSessionContext(get().user, groupsForDirectory(get, groupId));
       connectWebSocket(set, get);
     } catch (err) {
       set({ connectionStatus: "offline" });
@@ -810,8 +923,13 @@ export const useGroupStore = create<GroupStoreState>((set, get) => ({
   },
 
   importPersonalTasksToActiveGroup: async () => {
-    const { activeGroupId } = get();
+    const { activeGroupId, groups } = get();
     if (activeGroupId === PERSONAL_GROUP_ID) return 0;
+    const role = groups.find((g) => g.id === activeGroupId)?.role;
+    if (!canManageColumns(role)) {
+      toast.error(t("perm.noImport"));
+      return 0;
+    }
 
     const localTasks = await useTaskStore.getState().readLocalTasksDirect();
     const localCols = await useTaskStore.getState().readLocalColumnsDirect();

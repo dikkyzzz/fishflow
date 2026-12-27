@@ -9,10 +9,19 @@ import {
 } from "@dnd-kit/core";
 import { SortableContext, horizontalListSortingStrategy } from "@dnd-kit/sortable";
 import { useShallow } from "zustand/react/shallow";
-import type { ColumnId, Task } from "@/types";
-import { COLUMN_IDS } from "@/types";
+import type { ColumnId, GroupRole, Task } from "@/types";
+import { COLUMN_IDS, PERSONAL_GROUP_ID } from "@/types";
+import { toast } from "sonner";
 import { useTaskStore } from "@/stores/taskStore";
 import { useSettingsStore } from "@/stores/settingsStore";
+import { useGroupStore } from "@/stores/groupStore";
+import {
+  canCreateTask,
+  canDeleteTask,
+  canDragTask,
+  canManageColumns,
+  canStaffMoveHere,
+} from "@/lib/permissions";
 import { createBoardDragHandlers } from "@/dnd/boardDnd";
 import { useKanbanSensors } from "@/dnd/sensors";
 import { TaskColumn } from "@/components/TaskColumn";
@@ -20,7 +29,7 @@ import { TaskCardVisual } from "@/components/TaskCard";
 import { sortTasksForView } from "@/lib/filters";
 import { kanbanCollisionDetection } from "@/dnd/collision";
 import { useViewport } from "@/lib/useViewport";
-import { columnLabelById, displayColumnTitle, t as translate } from "@/i18n";
+import { columnLabelById, displayColumnTitle, t as translate, type MessageKey } from "@/i18n";
 import { getRuntimeLanguage } from "@/i18n/runtimeLang";
 
 export interface KanbanBoardProps {
@@ -73,6 +82,16 @@ export function KanbanBoard({
     })),
   );
 
+  const activeGroupId = useGroupStore((s) => s.activeGroupId);
+  const groups = useGroupStore((s) => s.groups);
+  const user = useGroupStore((s) => s.user);
+  const isCloud = activeGroupId !== PERSONAL_GROUP_ID;
+  const activeGroup = isCloud ? groups.find((g) => g.id === activeGroupId) ?? null : null;
+  const myRole: GroupRole | null = activeGroup ? activeGroup.role : null;
+  const requireApproval = Boolean(activeGroup?.requireDoneApproval);
+  const canEditColumns = !isCloud || canManageColumns(myRole);
+  const canCreate = !isCloud || canCreateTask(myRole);
+
   const viewport = useViewport();
   const dense = viewport.isVerySmall;
   const effectiveCompact = compactMode || viewport.isSmall;
@@ -116,6 +135,37 @@ export function KanbanBoard({
             }),
           );
         },
+        authorizeDragStart: (kind, task) => {
+          const s = useGroupStore.getState();
+          const cloud = s.activeGroupId !== PERSONAL_GROUP_ID;
+          if (!cloud) return { ok: true };
+          const g = s.groups.find((gr) => gr.id === s.activeGroupId);
+          const role = g?.role ?? null;
+          if (kind === "column") {
+            return canManageColumns(role)
+              ? { ok: true }
+              : { ok: false, message: translate("perm.noColumnEdit") };
+          }
+          if (!task) return { ok: true };
+          if (canDragTask(role, s.user?.id, task)) return { ok: true };
+          return { ok: false, message: translate("perm.permStaffPicOnly") };
+        },
+        authorizeTaskMove: (task, targetStatus) => {
+          const s = useGroupStore.getState();
+          const cloud = s.activeGroupId !== PERSONAL_GROUP_ID;
+          if (!cloud) return { ok: true };
+          const g = s.groups.find((gr) => gr.id === s.activeGroupId);
+          const role = g?.role ?? null;
+          const res = canStaffMoveHere(role, s.user?.id, task, targetStatus, Boolean(g?.requireDoneApproval));
+          if (res.ok) return { ok: true };
+          return {
+            ok: false,
+            message: res.reasonKey ? translate(`perm.${res.reasonKey}` as MessageKey) : translate("perm.permStaffPicOnly"),
+          };
+        },
+        onPermissionDenied: (message) => {
+          toast.error(message || translate("perm.permStaffPicOnly"), { id: "board-perm-denied" });
+        },
       }),
     [],
   );
@@ -149,6 +199,13 @@ export function KanbanBoard({
 
   const handleDragStart = (e: DragStartEvent) => {
     const type = e.active.data.current?.type as string | undefined;
+    if (isCloud) {
+      if (type === "column" && !canEditColumns) return;
+      if (type !== "column") {
+        const task = useTaskStore.getState().tasks.find((t) => t.id === String(e.active.id));
+        if (task && !canDragTask(myRole, user?.id, task)) return;
+      }
+    }
     if (type === "column") {
       setActiveKind("column");
       setActiveId(String(e.active.id));
@@ -205,6 +262,10 @@ export function KanbanBoard({
   const handleDuplicateTask = async (taskId: string) => {
     const original = useTaskStore.getState().tasks.find((t) => t.id === taskId);
     if (!original) return;
+    if (isCloud && (!canCreate || !canStaffMoveHere(myRole, user?.id, original, original.status, requireApproval).ok)) {
+      toast.error(canCreate ? translate("perm.permStaffPicOnly") : translate("perm.noCreate"));
+      return;
+    }
     try {
       await useTaskStore.getState().createTask({
         title: `${original.title} ${translate("card.copySuffix")}`.slice(0, 200),
@@ -233,6 +294,7 @@ export function KanbanBoard({
       }}
     >
       <div
+        data-tour="board"
         className={`flex h-full min-h-0 w-full items-stretch overflow-x-auto kanban-scroll ${
           dense ? "gap-1.5 px-1.5 pb-1.5" : "gap-2.5 px-3 pb-3"
         }`}
@@ -254,13 +316,52 @@ export function KanbanBoard({
               now={now}
               isFilterActive={isFilterActive}
               onToggleCollapsed={(id) => void settingsActions.toggleColumnCollapsed(id)}
-              onAddTask={(columnId) => settingsActions.openNewTask(columnId)}
-              onRenameColumn={(id, title) => void taskActions.renameColumn(id, title)}
-              onToggleTaskDone={(taskId) => void taskActions.toggleTaskDone(taskId)}
+              canEditColumns={canEditColumns}
+              canAddTask={canCreate}
+              onAddTask={(columnId) => {
+                if (isCloud && !canCreate) {
+                  toast.error(translate("perm.noCreate"));
+                  return;
+                }
+                settingsActions.openNewTask(columnId);
+              }}
+              onRenameColumn={(id, title) => {
+                if (isCloud && !canEditColumns) {
+                  toast.error(translate("perm.noColumnEdit"));
+                  return;
+                }
+                void taskActions.renameColumn(id, title);
+              }}
+              onToggleTaskDone={(taskId) => {
+                const task = tasks.find((t) => t.id === taskId);
+                if (task && isCloud) {
+                  const target = task.status === "done" ? "todo" : "done";
+                  const res = canStaffMoveHere(myRole, user?.id, task, target, requireApproval);
+                  if (!res.ok) {
+                    toast.error(res.reasonKey ? translate(`perm.${res.reasonKey}` as MessageKey) : translate("perm.permStaffPicOnly"));
+                    return;
+                  }
+                }
+                void taskActions.toggleTaskDone(taskId);
+              }}
               onOpenTask={(taskId) => settingsActions.openEditTask(taskId)}
               onDuplicateTask={(taskId) => void handleDuplicateTask(taskId)}
-              onDeleteTask={(taskId) => settingsActions.openDeleteTask(taskId)}
+              onDeleteTask={(taskId) => {
+                if (isCloud && !canDeleteTask(myRole)) {
+                  toast.error(translate("perm.noDelete"));
+                  return;
+                }
+                settingsActions.openDeleteTask(taskId);
+              }}
               onMoveTaskTo={(taskId, status) => {
+                const task = tasks.find((t) => t.id === taskId);
+                if (task && isCloud) {
+                  const res = canStaffMoveHere(myRole, user?.id, task, status, requireApproval);
+                  if (!res.ok) {
+                    toast.error(res.reasonKey ? translate(`perm.${res.reasonKey}` as MessageKey) : translate("perm.permStaffPicOnly"));
+                    return;
+                  }
+                }
                 void taskActions.updateTask(taskId, { status });
                 onAnnounceMove?.(translate("dialogs.taskMovedLabel", { column: columnLabelById(status) }));
               }}

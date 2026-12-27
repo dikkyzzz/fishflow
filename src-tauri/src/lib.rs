@@ -20,6 +20,12 @@ pub fn run() {
             sql: include_str!("../migrations/002_activity_logs.sql"),
             kind: tauri_plugin_sql::MigrationKind::Up,
         },
+        tauri_plugin_sql::Migration {
+            version: 3,
+            description: "add_task_assignee_and_comments",
+            sql: include_str!("../migrations/003_task_team_fields.sql"),
+            kind: tauri_plugin_sql::MigrationKind::Up,
+        },
     ];
 
     let data_dir_override = std::env::var("TASKFLOW_DATA_DIR").ok().filter(|s| !s.trim().is_empty());

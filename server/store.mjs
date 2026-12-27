@@ -33,13 +33,15 @@ export function openDatabase(dbPath) {
       created_by TEXT NOT NULL,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
-      revision INTEGER NOT NULL DEFAULT 1
+      revision INTEGER NOT NULL DEFAULT 1,
+      viewer_code TEXT,
+      require_done_approval INTEGER NOT NULL DEFAULT 0
     );
 
     CREATE TABLE IF NOT EXISTS members (
       group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
       user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      role TEXT NOT NULL CHECK (role IN ('owner', 'editor')),
+      role TEXT NOT NULL CHECK (role IN ('owner', 'lead', 'staff', 'viewer')),
       joined_at TEXT NOT NULL,
       PRIMARY KEY (group_id, user_id)
     );
@@ -75,5 +77,54 @@ export function openDatabase(dbPath) {
     );
     CREATE INDEX IF NOT EXISTS idx_activities_group_time ON activities(group_id, created_at);
   `);
+
+  // Migrate legacy databases created before v1.1.0:
+  // - members.role CHECK previously only allowed ('owner', 'editor').
+  //   Existing editors become 'lead' (Ketua Tim) so ongoing teams do not lose board access on upgrade.
+  // - groups gains viewer_code and require_done_approval columns.
+  const groupCols = db.prepare("PRAGMA table_info(groups)").all().map((c) => c.name);
+  if (!groupCols.includes("viewer_code")) {
+    db.exec("ALTER TABLE groups ADD COLUMN viewer_code TEXT");
+  }
+  if (!groupCols.includes("require_done_approval")) {
+    db.exec("ALTER TABLE groups ADD COLUMN require_done_approval INTEGER NOT NULL DEFAULT 0");
+  }
+
+  const memberTableSql =
+    db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='members'").get()?.sql || "";
+  if (memberTableSql.includes("'editor'")) {
+    db.exec("PRAGMA foreign_keys = OFF;");
+    try {
+      db.exec("BEGIN");
+      db.exec(`
+        CREATE TABLE members_new (
+          group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+          user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          role TEXT NOT NULL CHECK (role IN ('owner', 'lead', 'staff', 'viewer')),
+          joined_at TEXT NOT NULL,
+          PRIMARY KEY (group_id, user_id)
+        );
+        INSERT INTO members_new (group_id, user_id, role, joined_at)
+          SELECT group_id, user_id,
+            CASE WHEN role = 'editor' THEN 'lead' WHEN role = 'owner' THEN 'owner' ELSE 'staff' END,
+            joined_at
+          FROM members;
+        DROP TABLE members;
+        ALTER TABLE members_new RENAME TO members;
+        CREATE INDEX IF NOT EXISTS idx_members_user ON members(user_id);
+      `);
+      db.exec("COMMIT");
+    } catch (err) {
+      try {
+        db.exec("ROLLBACK");
+      } catch {
+        // ignore
+      }
+      throw err;
+    } finally {
+      db.exec("PRAGMA foreign_keys = ON;");
+    }
+  }
+
   return db;
 }

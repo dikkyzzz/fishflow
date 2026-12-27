@@ -1,5 +1,5 @@
 import { getDatabase } from "./client";
-import type { ColumnId, Priority, Task } from "@/types";
+import type { ColumnId, Priority, Task, TaskComment } from "@/types";
 
 interface TaskRow {
   id: string;
@@ -12,6 +12,24 @@ interface TaskRow {
   created_at: string;
   updated_at: string;
   completed_at: string | null;
+  assignee_id: string | null;
+  assignee_name: string | null;
+  assignee_picture: string | null;
+  created_by_id: string | null;
+  comments_json: string | null;
+}
+
+const TASK_COLUMNS =
+  "id, title, description, status, priority, deadline, position, created_at, updated_at, completed_at, assignee_id, assignee_name, assignee_picture, created_by_id, comments_json";
+
+function parseComments(raw: string | null | undefined): TaskComment[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as TaskComment[]) : [];
+  } catch {
+    return [];
+  }
 }
 
 function mapRow(row: TaskRow): Task {
@@ -26,13 +44,18 @@ function mapRow(row: TaskRow): Task {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     completedAt: row.completed_at,
+    assigneeId: row.assignee_id || null,
+    assigneeName: row.assignee_name || null,
+    assigneePicture: row.assignee_picture || null,
+    createdById: row.created_by_id || null,
+    comments: parseComments(row.comments_json),
   };
 }
 
 export async function loadTasks(): Promise<Task[]> {
   const db = await getDatabase();
   const rows = await db.select<TaskRow[]>(
-    "SELECT id, title, description, status, priority, deadline, position, created_at, updated_at, completed_at FROM tasks ORDER BY position ASC",
+    `SELECT ${TASK_COLUMNS} FROM tasks ORDER BY position ASC`,
   );
   return rows.map(mapRow);
 }
@@ -40,8 +63,7 @@ export async function loadTasks(): Promise<Task[]> {
 export async function insertTask(task: Task): Promise<void> {
   const db = await getDatabase();
   await db.execute(
-    `INSERT INTO tasks (id, title, description, status, priority, deadline, position, created_at, updated_at, completed_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+    `INSERT INTO tasks (${TASK_COLUMNS}) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
     [
       task.id,
       task.title,
@@ -53,23 +75,31 @@ export async function insertTask(task: Task): Promise<void> {
       task.createdAt,
       task.updatedAt,
       task.completedAt,
+      task.assigneeId ?? null,
+      task.assigneeName ?? null,
+      task.assigneePicture ?? null,
+      task.createdById ?? null,
+      JSON.stringify(task.comments ?? []),
     ],
   );
 }
 
-export async function updateTaskRow(
-  id: string,
-  fields: {
-    title?: string;
-    description?: string;
-    status?: ColumnId;
-    priority?: Priority;
-    deadline?: string | null;
-    position?: string;
-    completedAt?: string | null;
-    updatedAt: string;
-  },
-): Promise<void> {
+export interface TaskRowPatch {
+  title?: string;
+  description?: string;
+  status?: ColumnId;
+  priority?: Priority;
+  deadline?: string | null;
+  position?: string;
+  completedAt?: string | null;
+  updatedAt: string;
+  assigneeId?: string | null;
+  assigneeName?: string | null;
+  assigneePicture?: string | null;
+  comments?: TaskComment[];
+}
+
+export async function updateTaskRow(id: string, fields: TaskRowPatch): Promise<void> {
   const db = await getDatabase();
   const sets: string[] = [];
   const params: Array<string | null> = [];
@@ -88,6 +118,10 @@ export async function updateTaskRow(
   if (fields.deadline !== undefined) add("deadline", fields.deadline);
   add("position", fields.position);
   if (fields.completedAt !== undefined) add("completed_at", fields.completedAt);
+  if (fields.assigneeId !== undefined) add("assignee_id", fields.assigneeId);
+  if (fields.assigneeName !== undefined) add("assignee_name", fields.assigneeName);
+  if (fields.assigneePicture !== undefined) add("assignee_picture", fields.assigneePicture);
+  if (fields.comments !== undefined) add("comments_json", JSON.stringify(fields.comments));
   add("updated_at", fields.updatedAt);
 
   if (sets.length === 0) return;

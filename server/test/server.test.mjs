@@ -3,7 +3,12 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import http from "node:http";
 import { WebSocket } from "ws";
+import { DatabaseSync } from "node:sqlite";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { createTaskFlowServer } from "../index.mjs";
+import { openDatabase } from "../store.mjs";
 
 const KID = "test-google-key-1";
 const CLIENT_ID = "1234567890-testapp.apps.googleusercontent.com";
@@ -256,7 +261,7 @@ test("Groups, invite codes, realtime board ops, chat, activity logs, and roles w
     // Budi joins with code (case-insensitive + hyphens tolerated)
     const joined = await api("POST", "/groups/join", budiToken, { code: group.code.toLowerCase() });
     assert.equal(joined.status, 200);
-    assert.equal(joined.body.group.role, "editor");
+    assert.equal(joined.body.group.role, "staff");
 
     await wsSinta.waitFor((m) => m.type === "presence" && m.groupId === group.id && m.onlineUserIds.length === 2);
     await wsBudi.waitFor((m) => m.type === "hello");
@@ -370,4 +375,303 @@ test("Groups, invite codes, realtime board ops, chat, activity logs, and roles w
     wsSinta.close();
     wsBudi.close();
   }
+});
+
+// ---- Role matrix (owner / lead / staff / viewer), PIC, comments, ownership transfer ----
+
+function makeTaskPayload(id, overrides = {}) {
+  const now = new Date().toISOString();
+  return {
+    id,
+    title: `Tugas ${id}`,
+    description: "",
+    status: "todo",
+    priority: "medium",
+    deadline: null,
+    position: "a0",
+    createdAt: now,
+    updatedAt: now,
+    completedAt: null,
+    ...overrides,
+  };
+}
+
+async function loginAs(sub, name) {
+  const r = await api("POST", "/auth/google", null, {
+    idToken: signGoogleToken({ sub, email: `${sub}@example.com`, name }),
+  });
+  return { token: r.body.token, user: r.body.user };
+}
+
+test("Legacy SQLite migration upgrades editor -> lead and adds group columns without losing data", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "ff-mig-"));
+  const file = path.join(dir, "legacy.db");
+  try {
+    const raw = new DatabaseSync(file);
+    raw.exec(`
+      CREATE TABLE users (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL, picture TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+      CREATE TABLE sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires_at INTEGER NOT NULL);
+      CREATE TABLE groups (id TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE, name TEXT NOT NULL, created_by TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1);
+      CREATE TABLE members (group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, role TEXT NOT NULL CHECK (role IN ('owner', 'editor')), joined_at TEXT NOT NULL, PRIMARY KEY (group_id, user_id));
+      INSERT INTO users VALUES ('u1','u1@x.com','U1','','2026-01-01','2026-01-01'), ('u2','u2@x.com','U2','','2026-01-01','2026-01-01');
+      INSERT INTO groups (id, code, name, created_by, created_at, updated_at, revision) VALUES ('g1','AAAAAA','Legacy Team','u1','2026-01-01','2026-01-01',5);
+      INSERT INTO members VALUES ('g1','u1','owner','2026-01-01'), ('g1','u2','editor','2026-01-01');
+    `);
+    raw.close();
+
+    const migrated = openDatabase(file);
+    const roles = migrated.prepare("SELECT user_id, role FROM members ORDER BY user_id").all();
+    assert.deepEqual(
+      roles.map((r) => r.role),
+      ["owner", "lead"],
+    );
+    const g = migrated.prepare("SELECT name, require_done_approval, viewer_code FROM groups WHERE id = 'g1'").get();
+    assert.equal(g.name, "Legacy Team");
+    assert.equal(g.require_done_approval, 0);
+    migrated.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("Full role matrix enforced on server (HTTP + WS): PIC, comments, viewer, kick limits, transfer ownership", async () => {
+  const owner = await loginAs("roles-owner", "Atasan Rina");
+  const lead = await loginAs("roles-lead", "Ketua Tim Dodi");
+  const staffA = await loginAs("roles-staff-a", "Staf Andi");
+  const staffB = await loginAs("roles-staff-b", "Staf Bima");
+  const viewer = await loginAs("roles-viewer", "Direktur Vito");
+
+  const created = await api("POST", "/groups", owner.token, { name: "Divisi Operasional" });
+  assert.equal(created.status, 201);
+  const groupId = created.body.group.id;
+  const mainCode = created.body.group.code;
+
+  // Join via main code -> staff
+  assert.equal((await api("POST", "/groups/join", staffA.token, { code: mainCode })).body.group.role, "staff");
+  assert.equal((await api("POST", "/groups/join", staffB.token, { code: mainCode })).body.group.role, "staff");
+
+  // Lead joins as staff first, then owner promotes Dodi to lead
+  assert.equal((await api("POST", "/groups/join", lead.token, { code: mainCode })).status, 200);
+  const promoteRes = await api("POST", `/groups/${groupId}/members/${lead.user.id}/role`, owner.token, { role: "lead" });
+  assert.equal(promoteRes.status, 200);
+
+  const staffView = await api("GET", `/groups/${groupId}`, staffA.token);
+  assert.equal(staffView.body.group.code, null, "Staff must NOT see main invite code");
+  assert.equal(staffView.body.group.viewerCode, null);
+
+  const leadView = await api("GET", `/groups/${groupId}`, lead.token);
+  assert.equal(leadView.body.group.code, mainCode);
+  assert.ok(leadView.body.group.viewerCode, "Lead gets viewer code");
+  const viewerCode = leadView.body.group.viewerCode;
+  assert.notEqual(viewerCode, mainCode);
+
+  // Viewer joins via viewer-only code -> role viewer
+  const viewerJoin = await api("POST", "/groups/join", viewer.token, { code: viewerCode.toLowerCase() });
+  assert.equal(viewerJoin.status, 200);
+  assert.equal(viewerJoin.body.group.role, "viewer");
+  assert.equal(viewerJoin.body.group.code, null);
+
+  // Staff cannot rename group, change roles, reset codes, or change workflow settings
+  assert.equal((await api("POST", `/groups/${groupId}/rename`, staffA.token, { name: "Hack" })).status, 403);
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/members/${staffB.user.id}/role`, lead.token, { role: "lead" })).status,
+    403,
+    "Lead cannot promote staff to lead",
+  );
+  assert.equal((await api("POST", `/groups/${groupId}/settings`, staffA.token, { requireDoneApproval: true })).status, 403);
+
+  // Lead cannot kick owner or another lead, but CAN kick staff/viewer
+  assert.equal((await api("DELETE", `/groups/${groupId}/members/${owner.user.id}`, lead.token)).status, 403);
+  assert.equal((await api("DELETE", `/groups/${groupId}/members/${staffB.user.id}`, lead.token)).status, 200);
+
+  // Staff cannot columns.update / board.merge / board.snapshot / task.delete
+  const colsUpdate = await api("POST", `/groups/${groupId}/ops`, staffA.token, {
+    op: "columns.update",
+    payload: { columns: [{ id: "todo", title: "Diubah Staf", position: "a0" }] },
+  });
+  assert.equal(colsUpdate.status, 403);
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/ops`, staffA.token, { op: "board.merge", payload: { tasks: [] } })).status,
+    403,
+  );
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/ops`, staffA.token, { op: "board.snapshot", payload: { tasks: [], columns: [] } })).status,
+    403,
+  );
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/ops`, staffA.token, { op: "task.delete", payload: { id: "any" } })).status,
+    403,
+  );
+
+  // Lead creates a task assigned to staffA
+  const t1 = makeTaskPayload("pic-task-1", { title: "Laporan Bulanan", assigneeId: staffA.user.id });
+  assert.equal((await api("POST", `/groups/${groupId}/ops`, lead.token, { op: "task.create", payload: { task: t1 } })).status, 200);
+  let board = (await api("GET", `/groups/${groupId}/board`, staffA.token)).body;
+  assert.equal(board.tasks[0].assigneeName, "Staf Andi");
+  assert.equal(board.tasks[0].createdById, lead.user.id);
+
+  // Cannot assign to non-member
+  const badAssign = await api("POST", `/groups/${groupId}/ops`, lead.token, {
+    op: "task.create",
+    payload: { task: makeTaskPayload("bad-assign", { assigneeId: "non-member-id" }) },
+  });
+  assert.equal(badAssign.status, 403);
+
+  // Staff A (PIC) can move own task between non-done columns
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/ops`, staffA.token, {
+      op: "task.move",
+      payload: { id: "pic-task-1", status: "in_progress", position: "a0" },
+    })).status,
+    200,
+  );
+  // Staff A can update description on own task
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/ops`, staffA.token, {
+      op: "task.update",
+      payload: { id: "pic-task-1", patch: { description: "Sedang disusun 70%" } },
+    })).status,
+    200,
+  );
+  // Staff A CANNOT change title, priority, deadline, or assignee (test actual changes)
+  await api("POST", `/groups/${groupId}/ops`, lead.token, {
+    op: "task.update",
+    payload: { id: "pic-task-1", patch: { deadline: "2026-12-31T17:00", priority: "high" } },
+  });
+  for (const patch of [{ title: "Judul Palsu" }, { priority: "low" }, { deadline: null }, { assigneeId: null }]) {
+    const res = await api("POST", `/groups/${groupId}/ops`, staffA.token, {
+      op: "task.update",
+      payload: { id: "pic-task-1", patch },
+    });
+    assert.equal(res.status, 403, `Staff metadata patch ${JSON.stringify(patch)} must be rejected`);
+  }
+  // Unchanged fields in a full-form patch are allowed (value-diff comparison, not key presence)
+  const unchangedMeta = await api("POST", `/groups/${groupId}/ops`, staffA.token, {
+    op: "task.update",
+    payload: {
+      id: "pic-task-1",
+      patch: { title: "Laporan Bulanan", priority: "high", deadline: "2026-12-31T17:00", description: "Progress 90%" },
+    },
+  });
+  assert.equal(unchangedMeta.status, 200);
+  // Staff A CANNOT delete task
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/ops`, staffA.token, { op: "task.delete", payload: { id: "pic-task-1" } })).status,
+    403,
+  );
+
+  // Viewer can read board, chat, and comment — but cannot create/move/update tasks
+  assert.equal((await api("GET", `/groups/${groupId}/board`, viewer.token)).status, 200);
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/ops`, viewer.token, {
+      op: "task.create",
+      payload: { task: makeTaskPayload("viewer-task") },
+    })).status,
+    403,
+  );
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/ops`, viewer.token, {
+      op: "task.move",
+      payload: { id: "pic-task-1", status: "done" },
+    })).status,
+    403,
+  );
+
+  // Comments: viewer & staff can comment, spoofed userName ignored, cannot delete others' comments
+  const vComment = await api("POST", `/groups/${groupId}/ops`, viewer.token, {
+    op: "comment.add",
+    payload: { taskId: "pic-task-1", comment: { id: "c-viewer-1", text: "Tolong selesaikan sebelum Jumat ya", userName: "Palsu" } },
+  });
+  assert.equal(vComment.status, 200);
+  board = (await api("GET", `/groups/${groupId}/board`, staffA.token)).body;
+  const vc = board.tasks[0].comments.find((c) => c.id === "c-viewer-1");
+  assert.equal(vc.userName, "Direktur Vito");
+  assert.equal(vc.userId, viewer.user.id);
+
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/ops`, staffA.token, {
+      op: "comment.delete",
+      payload: { taskId: "pic-task-1", commentId: "c-viewer-1" },
+    })).status,
+    403,
+  );
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/ops`, viewer.token, {
+      op: "comment.delete",
+      payload: { taskId: "pic-task-1", commentId: "c-viewer-1" },
+    })).status,
+    200,
+  );
+
+  // Done approval gate: lead enables it -> staff moving to done rejected; lead moves to done OK
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/settings`, lead.token, { requireDoneApproval: true })).status,
+    200,
+  );
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/ops`, staffA.token, {
+      op: "task.move",
+      payload: { id: "pic-task-1", status: "done", position: "a1" },
+    })).status,
+    403,
+  );
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/ops`, lead.token, {
+      op: "task.move",
+      payload: { id: "pic-task-1", status: "done", position: "a1" },
+    })).status,
+    200,
+  );
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/settings`, lead.token, { requireDoneApproval: false })).status,
+    200,
+  );
+
+  // WebSocket enforcement + rejection: staff tries to delete task over WS -> op-rejected, task remains, no activity entry
+  const wsStaff = await connectWs(staffA.token, "staffA");
+  try {
+    await wsStaff.waitFor((m) => m.type === "hello");
+    wsStaff.received = [];
+    wsStaff.send(
+      JSON.stringify({
+        type: "board-op",
+        groupId,
+        op: "task.delete",
+        payload: { id: "pic-task-1" },
+        clientMutationId: "forbidden-del-1",
+        originClientId: "ws-staff",
+      }),
+    );
+    const rejected = await wsStaff.waitFor((m) => m.type === "op-rejected" && m.clientMutationId === "forbidden-del-1");
+    assert.equal(rejected.forbidden, true);
+    board = (await api("GET", `/groups/${groupId}/board`, staffA.token)).body;
+    assert.ok(board.tasks.some((t) => t.id === "pic-task-1"), "Task must survive rejected WS delete");
+    const logsAfterReject = (await api("GET", `/groups/${groupId}/logs`, staffA.token)).body.entries;
+    assert.ok(!logsAfterReject.some((l) => l.action === "board.task.delete" && l.summary.includes("Laporan Bulanan")));
+  } finally {
+    wsStaff.close();
+  }
+
+  // Ownership transfer: owner -> lead. Old owner becomes lead and CAN now leave group.
+  const transfer = await api("POST", `/groups/${groupId}/transfer-ownership`, lead.token, { userId: staffA.user.id });
+  assert.equal(transfer.status, 403, "Only current owner can transfer ownership");
+  const okTransfer = await api("POST", `/groups/${groupId}/transfer-ownership`, owner.token, { userId: lead.user.id });
+  assert.equal(okTransfer.status, 200);
+  assert.equal(okTransfer.body.group.role, "lead");
+  const gAfter = (await api("GET", `/groups/${groupId}`, lead.token)).body.group;
+  assert.equal(gAfter.role, "owner");
+  assert.equal(gAfter.members.find((m) => m.id === owner.user.id).role, "lead");
+  // Old owner can now leave voluntarily
+  assert.equal((await api("POST", `/groups/${groupId}/leave`, owner.token, {})).status, 200);
+  assert.equal((await api("GET", `/groups/${groupId}/board`, owner.token)).status, 403);
+
+  // Leaving member's open tasks lose their PIC assignment cleanly
+  await api("POST", `/groups/${groupId}/ops`, lead.token, {
+    op: "task.create",
+    payload: { task: makeTaskPayload("leave-task", { assigneeId: viewer.user.id }) },
+  });
+  assert.equal((await api("POST", `/groups/${groupId}/leave`, viewer.token, {})).status, 200);
+  board = (await api("GET", `/groups/${groupId}/board`, lead.token)).body;
+  const leaveTask = board.tasks.find((t) => t.id === "leave-task");
+  assert.equal(leaveTask.assigneeId, null);
 });

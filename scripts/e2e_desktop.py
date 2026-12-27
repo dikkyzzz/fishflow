@@ -72,6 +72,7 @@ class CDP:
             f"""(() => {{
                 const el = document.querySelector({json.dumps(selector)});
                 if (!el) return null;
+                el.scrollIntoView({{ block: 'center', inline: 'center' }});
                 const r = el.getBoundingClientRect();
                 return {{ x: r.left + r.width / 2, y: r.top + r.height / 2 }};
             }})()"""
@@ -99,6 +100,7 @@ class CDP:
                 for (const n of needles) {{
                     const el = btns.find(b => exact ? b.textContent.trim() === n : b.textContent.trim().includes(n));
                     if (el) {{
+                        el.scrollIntoView({{ block: 'center', inline: 'center' }});
                         const r = el.getBoundingClientRect();
                         return {{ x: r.left + r.width / 2, y: r.top + r.height / 2, label: el.textContent.trim() }};
                     }}
@@ -333,12 +335,13 @@ def run_checks(data_dir: Path):
         # 6. Deletion confirmation + Undo
         print("6. Testing protected deletion + Urungkan (Undo)...")
         cdp.click_selector('div[aria-label="Task: Uji Persistensi E2E"]')
-        time.sleep(0.35)
-        cdp.click_text_button("Hapus", exact=True)
-        time.sleep(0.35)
+        time.sleep(0.5)
+        cdp.click_selector('[data-testid="detail-delete-task"]')
+        time.sleep(0.4)
+        assert cdp.eval("document.querySelector('[role=\"alertdialog\"]') !== null"), "Delete confirmation dialog did not open"
         tasks_mid, _ = read_db(data_dir)
         assert any(t[0] == created_id for t in tasks_mid), "Task deleted without confirmation!"
-        cdp.click_text_button("Hapus Tugas")
+        cdp.click_selector('[data-testid="confirm-delete-task"]')
         time.sleep(0.6)
         tasks_del, _ = read_db(data_dir)
         assert not any(t[0] == created_id for t in tasks_del), "Task still in DB after confirmed delete"

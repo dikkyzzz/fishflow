@@ -175,10 +175,43 @@ export const cloudApi = {
       body: { name },
     }),
 
-  regenerateCode: (baseUrl: string, token: string, groupId: string) =>
+  regenerateCode: (baseUrl: string, token: string, groupId: string, kind: "main" | "viewer" = "main") =>
     request<{ group: CloudGroup }>(baseUrl, `/groups/${encodeURIComponent(groupId)}/regenerate-code`, {
       method: "POST",
       token,
+      body: { kind },
+    }),
+
+  updateMemberRole: (
+    baseUrl: string,
+    token: string,
+    groupId: string,
+    userId: string,
+    role: "lead" | "staff" | "viewer",
+  ) =>
+    request<{ group: CloudGroup }>(
+      baseUrl,
+      `/groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(userId)}/role`,
+      { method: "POST", token, body: { role } },
+    ),
+
+  transferOwnership: (baseUrl: string, token: string, groupId: string, userId: string) =>
+    request<{ group: CloudGroup }>(
+      baseUrl,
+      `/groups/${encodeURIComponent(groupId)}/transfer-ownership`,
+      { method: "POST", token, body: { userId } },
+    ),
+
+  updateGroupSettings: (
+    baseUrl: string,
+    token: string,
+    groupId: string,
+    settings: { requireDoneApproval: boolean },
+  ) =>
+    request<{ group: CloudGroup }>(baseUrl, `/groups/${encodeURIComponent(groupId)}/settings`, {
+      method: "POST",
+      token,
+      body: settings,
     }),
 
   removeMember: (baseUrl: string, token: string, groupId: string, userId: string) =>

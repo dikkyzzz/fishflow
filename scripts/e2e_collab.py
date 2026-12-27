@@ -107,6 +107,7 @@ class CDP:
                 f"""(() => {{
                     const el = document.querySelector({json.dumps(selector)});
                     if (!el) return null;
+                    el.scrollIntoView({{ block: 'center', inline: 'center' }});
                     const r = el.getBoundingClientRect();
                     if (r.width <= 0 || r.height <= 0) return null;
                     return {{ x: r.left + r.width / 2, y: r.top + r.height / 2 }};
@@ -133,6 +134,7 @@ class CDP:
                     for (const n of needles) {{
                         const el = btns.find(b => exact ? b.textContent.trim() === n : b.textContent.trim().includes(n));
                         if (el) {{
+                            el.scrollIntoView({{ block: 'center', inline: 'center' }});
                             const r = el.getBoundingClientRect();
                             return {{ x: r.left + r.width / 2, y: r.top + r.height / 2 }};
                         }}
@@ -152,7 +154,8 @@ class CDP:
                 const el = document.querySelector({json.dumps(selector)});
                 if (!el) return false;
                 el.focus();
-                const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+                const proto = el.tagName === 'TEXTAREA' ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
+                const setter = Object.getOwnPropertyDescriptor(proto, 'value').set;
                 setter.call(el, {json.dumps(value)});
                 el.dispatchEvent(new Event('input', {{ bubbles: true }}));
                 el.dispatchEvent(new Event('change', {{ bubbles: true }}));
@@ -162,6 +165,27 @@ class CDP:
         if not ok:
             raise AssertionError(f"[{self.name}] Failed to fill input {selector} with {value!r}")
         time.sleep(0.12)
+
+    def choose_radix_option(self, trigger_selector: str, option_text: str, timeout: float = 8.0):
+        self.click_selector(trigger_selector)
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            pt = self.eval(
+                f"""(() => {{
+                    const opts = [...document.querySelectorAll('[role="option"]')];
+                    const el = opts.find(o => o.textContent.includes({json.dumps(option_text)}));
+                    if (!el) return null;
+                    const r = el.getBoundingClientRect();
+                    if (r.width <= 0 || r.height <= 0) return null;
+                    return {{ x: r.left + r.width / 2, y: r.top + r.height / 2 }};
+                }})()"""
+            )
+            if pt:
+                self.click_point(pt["x"], pt["y"])
+                time.sleep(0.3)
+                return
+            time.sleep(0.2)
+        raise AssertionError(f"[{self.name}] Option {option_text!r} not found for {trigger_selector}")
 
     def drag_point_to_point(self, sx: float, sy: float, tx: float, ty: float, steps: int = 26):
         self.call("Input.dispatchMouseEvent", {"type": "mousePressed", "x": sx, "y": sy, "button": "left", "clickCount": 1})
@@ -266,8 +290,11 @@ def stored_session(data_dir: Path) -> dict:
         conn.close()
 
 
-def http_status(url: str, token: str | None = None, method: str = "GET") -> tuple[int, dict]:
-    req = urllib.request.Request(url, method=method)
+def http_status(url: str, token: str | None = None, method: str = "GET", body: dict | None = None) -> tuple[int, dict]:
+    data_bytes = json.dumps(body).encode("utf-8") if body is not None else None
+    req = urllib.request.Request(url, data=data_bytes, method=method)
+    if body is not None:
+        req.add_header("Content-Type", "application/json")
     if token:
         req.add_header("Authorization", f"Bearer {token}")
     try:
@@ -325,7 +352,42 @@ def sign_in_google(cdp: CDP, server_url: str, expected_name: str):
     wait_until(f"{cdp.name}: signed in as {expected_name}", check_user, timeout=30)
     last_name = cdp.eval("localStorage.getItem('taskflow.lastUserName')")
     assert last_name == expected_name, f"Expected lastUserName {expected_name}, got {last_name}"
-    print(f"   OK [{cdp.name}]: Signed in via Google PKCE as {expected_name}")
+
+    # Interactive onboarding tour must auto-start on first login after sign-in
+    wait_until(
+        f"{cdp.name}: interactive tour auto-starts after login",
+        lambda: cdp.eval("document.querySelector('[data-testid=\"onboarding-tour\"]') !== null"),
+        timeout=10,
+    )
+    first_step_text = cdp.eval("document.querySelector('[data-testid=\"onboarding-tour\"]')?.innerText")
+    assert "LANGKAH 1 DARI 8" in (first_step_text or "").upper(), f"Unexpected tour step: {first_step_text}"
+    cdp.click_selector('[data-testid="tour-next"]')
+    wait_until(
+        f"{cdp.name}: tour advances to step 2",
+        lambda: "LANGKAH 2 DARI 8" in (cdp.eval("document.querySelector('[data-testid=\"onboarding-tour\"]')?.innerText") or "").upper(),
+    )
+    cdp.click_selector('[data-testid="tour-skip"]')
+    wait_until(
+        f"{cdp.name}: tour closed after Skip",
+        lambda: cdp.eval("document.querySelector('[data-testid=\"onboarding-tour\"]') === null"),
+    )
+    completed_flags = cdp.eval(
+        "Object.keys(localStorage).filter(k => k.startsWith('taskflow.tour.completed.v1.') && localStorage.getItem(k) === '1')"
+    )
+    assert completed_flags and len(completed_flags) == 1, f"Tour completion not persisted: {completed_flags}"
+
+    # Replay from titlebar help button works
+    cdp.click_selector('[data-testid="replay-tour-button"]')
+    wait_until(
+        f"{cdp.name}: tour replays from help button",
+        lambda: cdp.eval("document.querySelector('[data-testid=\"onboarding-tour\"]') !== null"),
+    )
+    cdp.click_selector('[data-testid="tour-skip"]')
+    wait_until(
+        f"{cdp.name}: replayed tour closed",
+        lambda: cdp.eval("document.querySelector('[data-testid=\"onboarding-tour\"]') === null"),
+    )
+    print(f"   OK [{cdp.name}]: Signed in as {expected_name}; auto-tour started, advanced, closed & persisted; replay works")
 
 
 def create_task_ui(cdp: CDP, title: str):
@@ -453,7 +515,10 @@ def run():
         open_manage_dialog(cdp_a)
         invite_code = cdp_a.eval("document.querySelector('[data-testid=\"group-invite-code\"]')?.textContent.trim()")
         assert invite_code and len(invite_code) == 6, f"Invalid invite code: {invite_code!r}"
-        print(f"   OK: Group created, invite code = {invite_code}")
+        viewer_code = cdp_a.eval("document.querySelector('[data-testid=\"group-viewer-code\"]')?.textContent.trim()")
+        assert viewer_code and len(viewer_code) == 6 and viewer_code != invite_code, f"Invalid viewer code: {viewer_code!r}"
+        assert cdp_a.eval("document.querySelector('[data-testid=\"require-done-approval-switch\"]') !== null"), "Owner should see Done approval switch"
+        print(f"   OK: Group created, member invite code = {invite_code}, viewer code = {viewer_code}")
 
         print("5. Sinta (B) joins using the 6-character invite code...")
         cdp_b.click_selector('[data-testid="group-switcher-trigger"]')
@@ -482,8 +547,92 @@ def run():
         wait_until("A sees 2 online members", lambda: online_count(cdp_a) == 2)
         wait_until("B sees 2 online members", lambda: online_count(cdp_b) == 2)
         print("   OK: Presence online count = 2 on both clients")
+
+        # Role enforcement checks while B is default Staff (joined via main code)
+        s_a = stored_session(WORK / "inst-a")
+        s_b = stored_session(WORK / "inst-b")
+        group_id = next(g["id"] for g in http_status(f"{server_url}/groups", token=s_a["token"])[1]["groups"] if g["name"] == "Tim Produk Nusantara")
+        me_a = http_status(f"{server_url}/auth/me", token=s_a["token"])[1]["user"]
+        me_b = http_status(f"{server_url}/auth/me", token=s_b["token"])[1]["user"]
+        sinta_user_id = me_b["id"]
+
+        # 6b. Staff UI hides invite codes and role controls
+        assert cdp_b.eval("document.querySelector('[data-testid=\"group-invite-code\"]') === null"), "Staff must NOT see invite code in manage dialog"
+        assert cdp_b.eval(f"document.querySelector('[data-testid=\"member-role-select-{me_a['id']}\"]') === null"), "Staff must NOT change roles"
+        assert cdp_b.eval("document.querySelector('[data-testid=\"require-done-approval-switch\"]') === null"), "Staff must NOT see workflow switch"
+        assert invite_code not in (cdp_b.eval("document.body.innerText") or ""), "Staff must not see invite code anywhere in DOM"
+        print("   OK: Staff UI hides invite codes, role selects, and workflow settings")
+
+        # 6c. Staff HTTP restrictions on server (create allowed; delete / title edit forbidden)
+        board_a = http_status(f"{server_url}/groups/{group_id}/board", token=s_a["token"])[1]
+        # Create one task as owner to be target of staff permission tests
+        seed_id = f"perm-seed-{int(time.time())}"
+        code_op, _ = http_status(
+            f"{server_url}/groups/{group_id}/ops",
+            token=s_a["token"],
+            method="POST",
+            body={
+                "op": "task.create",
+                "payload": {
+                    "task": {
+                        "id": seed_id, "title": "Tugas Uji Izin Staf", "description": "", "status": "todo",
+                        "priority": "medium", "deadline": None, "position": "zzzz0", "assigneeId": me_a["id"],
+                    }
+                },
+            },
+        )
+        assert code_op in (200, 201), f"Owner failed to create seed task: {code_op}"
+        code_del, _ = http_status(f"{server_url}/groups/{group_id}/ops", token=s_b["token"], method="POST", body={"op": "task.delete", "payload": {"id": seed_id}})
+        assert code_del == 403, f"Staff must not delete tasks (got {code_del})"
+        code_title, _ = http_status(f"{server_url}/groups/{group_id}/ops", token=s_b["token"], method="POST", body={"op": "task.update", "payload": {"id": seed_id, "patch": {"title": "dibajak staff"}}})
+        assert code_title == 403, f"Staff must not edit task title (got {code_title})"
+
+        # Done approval: owner enables switch -> staff cannot move task to Done even if PIC self/unassigned
+        cdp_a.click_selector('[data-testid="require-done-approval-switch"]')
+        wait_until(
+            "server requireDoneApproval = true",
+            lambda: http_status(f"{server_url}/groups/{group_id}", token=s_a["token"])[1]["group"]["requireDoneApproval"] is True,
+        )
+        unassigned_id = f"perm-unassigned-{int(time.time())}"
+        code_u, _ = http_status(
+            f"{server_url}/groups/{group_id}/ops",
+            token=s_b["token"],
+            method="POST",
+            body={"op": "task.create", "payload": {"task": {"id": unassigned_id, "title": "Tugas Tanpa PIC", "status": "todo", "priority": "low", "position": "zzzz1"}}},
+        )
+        assert code_u in (200, 201), f"Staff should be able to create task (got {code_u})"
+        code_done, body_done = http_status(f"{server_url}/groups/{group_id}/ops", token=s_b["token"], method="POST", body={"op": "task.update", "payload": {"id": unassigned_id, "patch": {"status": "done"}}})
+        assert code_done == 403, f"Done approval must block staff from moving to done (got {code_done}, {body_done})"
+        # Staff CAN move to in_progress
+        code_ip, _ = http_status(f"{server_url}/groups/{group_id}/ops", token=s_b["token"], method="POST", body={"op": "task.update", "payload": {"id": unassigned_id, "patch": {"status": "in_progress"}}})
+        assert code_ip == 200, f"Staff should move unassigned task to in_progress (got {code_ip})"
+        # Owner disables Done approval switch again
+        cdp_a.click_selector('[data-testid="require-done-approval-switch"]')
+        wait_until(
+            "server requireDoneApproval = false",
+            lambda: http_status(f"{server_url}/groups/{group_id}", token=s_a["token"])[1]["group"]["requireDoneApproval"] is False,
+        )
+        print("   OK: Server enforces Staff matrix (no delete/title edit, Done approval 403, self-create & progress allowed)")
+
+        # 6d. Owner promotes Sinta to Team Lead via the role Select in Manage Group UI
+        cdp_a.choose_radix_option(f'[data-testid="member-role-select-{sinta_user_id}"]', "Ketua Tim")
+        wait_until(
+            "Sinta promoted to lead on server via UI",
+            lambda: http_status(f"{server_url}/groups/{group_id}", token=s_b["token"])[1]["group"]["role"] == "lead",
+            timeout=12,
+        )
         close_manage_dialog(cdp_a)
         close_manage_dialog(cdp_b)
+
+        # Verify code is now visible to B after promotion to Lead (live role update, no reload)
+        open_manage_dialog(cdp_b)
+        wait_until(
+            "B promoted to lead sees invite code",
+            lambda: cdp_b.eval("document.querySelector('[data-testid=\"group-invite-code\"]')?.textContent.trim()") == invite_code,
+            timeout=12,
+        )
+        close_manage_dialog(cdp_b)
+        print("   OK: Owner promoted Staff -> Ketua Tim via UI Select; B received live role update and sees invite code")
 
         print("7. Live board sync: A creates task -> B sees it; B edits -> A sees it...")
         create_task_ui(cdp_a, "Riset pasar Q1 oleh Budi")
@@ -528,6 +677,81 @@ def run():
         cdp_b.screenshot("02-board-synced-B.png")
         print("   OK: Drag & drop move synced live to the other client")
 
+        print("8b. Testing PIC assignment, 'Tugas Saya' filter, and progress comments sync + anti-spoof...")
+        # A assigns Sinta as PIC of the card via Task Detail dialog
+        cdp_a.click_selector('div[aria-label="Task: Riset pasar Q1 (direvisi Sinta)"]')
+        wait_until("A detail dialog open", lambda: cdp_a.eval("document.getElementById('task-title')?.value === 'Riset pasar Q1 (direvisi Sinta)'"))
+        cdp_a.choose_radix_option('[data-testid="task-assignee-select"]', "Sinta Dewi")
+        cdp_a.click_selector('[data-testid="detail-save-task"]')
+        wait_until("A detail dialog closed", lambda: cdp_a.eval("document.getElementById('task-title') === null"))
+
+        # B sees PIC avatar on card and filters via "Tugas Saya"
+        def b_sees_pic():
+            return cdp_b.eval(
+                """(() => {
+                    const card = document.querySelector('div[aria-label="Task: Riset pasar Q1 (direvisi Sinta)"]');
+                    return card ? Boolean(card.querySelector('[title="Sinta Dewi"]')) : false;
+                })()"""
+            )
+
+        wait_until("B sees Sinta PIC badge on card", b_sees_pic, timeout=10)
+        cdp_b.click_selector('[data-testid="my-tasks-filter-button"]')
+        time.sleep(0.4)
+        assert card_status_in_dom(cdp_b, "Riset pasar Q1 (direvisi Sinta)") == "in_progress", "My Tasks filter should keep PIC task visible"
+        assert card_status_in_dom(cdp_b, "Tugas Tanpa PIC") is None, "My Tasks filter should hide unassigned task"
+        assert cdp_b.eval("document.querySelector('[data-testid=\"my-tasks-filter-button\"]')?.getAttribute('aria-pressed')") == "true"
+        cdp_b.click_selector('[data-testid="my-tasks-filter-button"]')  # reset
+        time.sleep(0.3)
+        assert card_status_in_dom(cdp_b, "Tugas Tanpa PIC") is not None, "Unassigned task should reappear after resetting My Tasks"
+        print("   OK: PIC assignment synced live; 'Tugas Saya' filter shows only PIC tasks")
+
+        # B posts a progress comment via UI -> A sees it live in task detail
+        cdp_b.click_selector('div[aria-label="Task: Riset pasar Q1 (direvisi Sinta)"]')
+        wait_until("B detail dialog open", lambda: cdp_b.eval("document.querySelector('[data-testid=\"task-comment-input\"]') !== null"))
+        cdp_b.fill_input('[data-testid="task-comment-input"]', "Progress riset 60% — data survei awal sudah masuk!")
+        cdp_b.click_selector('[data-testid="task-comment-send"]')
+        wait_until(
+            "B sees own comment in thread",
+            lambda: cdp_b.eval("[...document.querySelectorAll('[data-testid=\"task-comment-item\"]')].some(el => el.innerText.includes('Progress riset 60%'))"),
+        )
+        cdp_b.click_text_button("Tutup", exact=True, scope='[role="dialog"]')
+        time.sleep(0.3)
+
+        cdp_a.click_selector('div[aria-label="Task: Riset pasar Q1 (direvisi Sinta)"]')
+        wait_until("A detail dialog reopened for comments", lambda: cdp_a.eval("document.querySelector('[data-testid=\"task-comment-input\"]') !== null"))
+        wait_until(
+            "A sees Sinta comment live in task detail",
+            lambda: cdp_a.eval("document.querySelector('[data-testid=\"task-comments-section\"]')?.innerText.includes('Progress riset 60% — data survei awal sudah masuk!')"),
+        )
+        # Comment author identity must be Sinta's verified name
+        assert cdp_a.eval("document.querySelector('[data-testid=\"task-comments-section\"]')?.innerText.includes('Sinta Dewi')")
+        cdp_a.screenshot("02b-comments-pic-A.png")
+        cdp_a.click_text_button("Tutup", exact=True, scope='[role="dialog"]')
+        time.sleep(0.3)
+
+        # Comment anti-spoof: B sends comment.add over WS with forged userName -> server stamps Sinta's name
+        c_b_tok = stored_session(WORK / "inst-b")["token"]
+        code_task, _ = http_status(f"{server_url}/groups/{group_id}/board", token=c_b_tok)
+        spoof_comment = {
+            "id": "spoof-comment-001",
+            "userId": me_a["id"],
+            "userName": "Budi Santoso",
+            "text": "Komentar uji anti pemalsuan identitas",
+            "createdAt": "2026-01-01T00:00:00.000Z",
+        }
+        code_c, _ = http_status(
+            f"{server_url}/groups/{group_id}/ops",
+            token=c_b_tok,
+            method="POST",
+            body={"op": "comment.add", "payload": {"taskId": unassigned_id, "comment": spoof_comment, "summary": "PALSU"}},
+        )
+        assert code_c == 200, f"Staff should be allowed to post comment (got {code_c})"
+        board_check = http_status(f"{server_url}/groups/{group_id}/board", token=c_b_tok)[1]
+        u_task = next(t for t in board_check["tasks"] if t["id"] == unassigned_id)
+        assert any(cm["id"] == "spoof-comment-001" and cm["userName"] == "Sinta Dewi" and cm["userId"] == me_b["id"] for cm in (u_task.get("comments") or [])), \
+            f"Server did not override comment identity: {u_task.get('comments')}"
+        print("   OK: Progress comments sync live; server overrides spoofed comment userName/userId with verified identity")
+
         print("9. Verifying local SQLite isolation: cloud tasks do NOT pollute Personal offline SQLite...")
         titles_a_local = local_tasks(WORK / "inst-a")
         titles_b_local = local_tasks(WORK / "inst-b")
@@ -557,7 +781,7 @@ def run():
         s_b = stored_session(WORK / "inst-b")
         code_http, groups_res = http_status(f"{server_url}/groups", token=s_b["token"])
         assert code_http == 200
-        group_id = next(g["id"] for g in groups_res["groups"] if g["code"] == invite_code)
+        assert any(g["id"] == group_id for g in groups_res["groups"])
 
         ws_spoof_js = {
             "url": f"ws://127.0.0.1:{cloud_port}/ws?token={s_b['token']}",
@@ -657,17 +881,58 @@ def run():
             time.sleep(0.2)
         print("   OK: B->A chat delivered and unread badge cleared when B opened chat")
 
-        print("12. Testing access revocation: Owner (A) kicks Sinta (B)...")
+        print("12. Testing Ownership Transfer (A -> B via UI, B -> A via UI)...")
         s_b = stored_session(WORK / "inst-b")
-        code_http, me_b = http_status(f"{server_url}/auth/me", token=s_b["token"])
-        assert code_http == 200 and me_b["user"]["name"] == "Sinta Dewi"
-        sinta_user_id = me_b["user"]["id"]
+        open_manage_dialog(cdp_a)
+        wait_until("A sees transfer button for Sinta", lambda: cdp_a.eval(f"document.querySelector('[data-testid=\"transfer-owner-{sinta_user_id}\"]') !== null"))
+        cdp_a.click_selector(f'[data-testid="transfer-owner-{sinta_user_id}"]')
+        wait_until("Transfer confirm dialog visible", lambda: cdp_a.eval("document.querySelector('[data-testid=\"transfer-ownership-confirm\"]') !== null"))
+        cdp_a.click_selector('[data-testid="confirm-transfer-ownership"]')
 
+        wait_until(
+            "B becomes owner on server and A becomes lead",
+            lambda: (
+                http_status(f"{server_url}/groups/{group_id}", token=s_b["token"])[1]["group"]["role"] == "owner"
+                and http_status(f"{server_url}/groups/{group_id}", token=s_a["token"])[1]["group"]["role"] == "lead"
+            ),
+            timeout=10,
+        )
+        wait_until("A transfer alert closed", lambda: cdp_a.eval("document.querySelector('[data-testid=\"transfer-ownership-confirm\"]') === null"))
+        close_manage_dialog(cdp_a)
+        time.sleep(0.3)
+        # New owner B sees owner controls (delete-group-button in manage dialog)
+        open_manage_dialog(cdp_b)
+        wait_until("B sees owner delete-group button", lambda: cdp_b.eval("document.querySelector('[data-testid=\"delete-group-button\"]') !== null"))
+        # B transfers ownership back to A via B's UI
+        budi_id = me_a["id"]
+        cdp_b.click_selector(f'[data-testid="transfer-owner-{budi_id}"]')
+        wait_until("B transfer confirm visible", lambda: cdp_b.eval("document.querySelector('[data-testid=\"transfer-ownership-confirm\"]') !== null"))
+        cdp_b.click_selector('[data-testid="confirm-transfer-ownership"]')
+        wait_until(
+            "A is owner again and B is lead",
+            lambda: (
+                http_status(f"{server_url}/groups/{group_id}", token=s_a["token"])[1]["group"]["role"] == "owner"
+                and http_status(f"{server_url}/groups/{group_id}", token=s_b["token"])[1]["group"]["role"] == "lead"
+            ),
+            timeout=10,
+        )
+        wait_until("B transfer alert closed", lambda: cdp_b.eval("document.querySelector('[data-testid=\"transfer-ownership-confirm\"]') === null"))
+        # Open A's manage dialog to verify live role change reflected
+        open_manage_dialog(cdp_a)
+        wait_until("A manage dialog sees Sinta remove button (back as owner)", lambda: cdp_a.eval(f"document.querySelector('[data-testid=\"remove-member-{sinta_user_id}\"]') !== null"))
+        # B (now lead) sees leave-group-button (no longer delete-group-button)
+        wait_until("B sees leave-group-button after becoming lead", lambda: cdp_b.eval("document.querySelector('[data-testid=\"leave-group-button\"]') !== null"))
+        close_manage_dialog(cdp_a)
+        close_manage_dialog(cdp_b)
+        print("   OK: Ownership transfer works both ways via confirmation dialog; former owner becomes Ketua Tim and gains leave button")
+
+        print("13. Testing access revocation: Owner (A) kicks Sinta (B)...")
         open_manage_dialog(cdp_a)
         wait_until("A sees remove button for Sinta", lambda: cdp_a.eval(f"document.querySelector('[data-testid=\"remove-member-{sinta_user_id}\"]') !== null"))
         cdp_a.click_selector(f'[data-testid="remove-member-{sinta_user_id}"]')
-        time.sleep(0.35)
+        time.sleep(0.4)
         cdp_a.click_text_button("Hapus", exact=True, scope='[role="alertdialog"]')
+        time.sleep(0.5)
 
         # B should automatically be removed from group, dropped from cloud board back to Personal
         wait_until(
@@ -682,21 +947,59 @@ def run():
         close_manage_dialog(cdp_a)
         print("   OK: Kicked member lost board access immediately (HTTP 403, auto-returned to Personal), session remains valid")
 
-        print("13. Testing 'Keluar Grup' (leave) flow: B rejoins then leaves voluntarily...")
+        print("14. Testing Viewer invite code join -> read-only board + comments allowed...")
         cdp_b.click_selector('[data-testid="group-switcher-trigger"]')
         time.sleep(0.25)
         cdp_b.click_selector('[data-testid="menu-join-group"]')
-        wait_until("B join dialog (rejoin)", lambda: cdp_b.eval("document.querySelector('[data-testid=\"invite-code-input\"]') !== null"))
-        cdp_b.fill_input('[data-testid="invite-code-input"]', invite_code)
+        wait_until("B join dialog (viewer code)", lambda: cdp_b.eval("document.querySelector('[data-testid=\"invite-code-input\"]') !== null"))
+        cdp_b.fill_input('[data-testid="invite-code-input"]', viewer_code)
         cdp_b.click_selector('[data-testid="join-group-submit"]')
         wait_until(
-            "B rejoined cloud group",
+            "B joined via viewer code and is role viewer",
+            lambda: http_status(f"{server_url}/groups/{group_id}", token=s_b["token"])[1]["group"]["role"] == "viewer",
+        )
+        wait_until(
+            "B switched to cloud group board as viewer",
             lambda: "Tim Produk Nusantara" in (cdp_b.eval("document.querySelector('[data-testid=\"group-switcher-trigger\"]')?.innerText") or ""),
         )
+        # Viewer cannot create tasks via Tugas Baru button
+        cdp_b.click_selector('button[aria-label="Tugas Baru"]')
+        time.sleep(0.4)
+        assert cdp_b.eval("document.getElementById('task-title') === null"), "Viewer must NOT be able to open New Task dialog"
+        # Viewer cannot drag cards and cannot see invite code
+        first_card_drag = cdp_b.eval("document.querySelector('div[data-task-card=\"true\"]')?.getAttribute('data-can-drag')")
+        assert first_card_drag == "false", f"Viewer card must be non-draggable (got {first_card_drag})"
+        # Viewer CAN still post progress comments via HTTP and UI
+        code_vc, _ = http_status(
+            f"{server_url}/groups/{group_id}/ops",
+            token=s_b["token"],
+            method="POST",
+            body={"op": "comment.add", "payload": {"taskId": unassigned_id, "comment": {"text": "Catatan dari Pengamat"}}},
+        )
+        assert code_vc == 200, f"Viewer must be allowed to post comment (got {code_vc})"
+        time.sleep(0.3)
+
+        # Owner promotes viewer -> staff live; B can now drag unassigned card and create tasks
+        code_vs, _ = http_status(f"{server_url}/groups/{group_id}/members/{sinta_user_id}/role", token=s_a["token"], method="POST", body={"role": "staff"})
+        assert code_vs == 200
+        wait_until(
+            "B promoted viewer -> staff and can drag unassigned task",
+            lambda: cdp_b.eval(
+                """(() => {
+                    const card = document.querySelector('div[aria-label="Task: Tugas Tanpa PIC"]');
+                    return card ? card.getAttribute('data-can-drag') === 'true' : false;
+                })()"""
+            ),
+            timeout=12,
+        )
+        print("   OK: Viewer code join enforces read-only board + comments allowed; live promotion Viewer -> Staff unlocks board")
+
+        print("15. Testing 'Keluar Grup' (leave) flow: Staff B leaves voluntarily...")
         open_manage_dialog(cdp_b)
         cdp_b.click_selector('[data-testid="leave-group-button"]')
-        time.sleep(0.35)
+        time.sleep(0.4)
         cdp_b.click_text_button("Keluar Grup", exact=True, scope='[role="alertdialog"]')
+        time.sleep(0.5)
         wait_until(
             "B left group and returned to Personal board",
             lambda: "Tim Produk Nusantara" not in (cdp_b.eval("document.querySelector('[data-testid=\"group-switcher-trigger\"]')?.innerText") or ""),
@@ -706,7 +1009,7 @@ def run():
         print("   OK: Leave group revokes access (HTTP 403) and switches client back to Personal board")
 
         # Clean sign-out via UI to also exercise signOut flow on A
-        print("14. Testing Sign Out cleanup on A...")
+        print("16. Testing Sign Out cleanup on A...")
         cdp_a.click_selector('[data-testid="account-avatar-button"]')
         wait_until("A signed-in card visible", lambda: cdp_a.eval("document.querySelector('[data-testid=\"signed-in-card\"]') !== null"))
         cdp_a.click_selector('[data-testid="sign-out-button"]')

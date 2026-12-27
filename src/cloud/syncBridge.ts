@@ -8,7 +8,10 @@ export type BoardOpName =
   | "tasks.batchMove"
   | "tasks.rebalance"
   | "columns.update"
-  | "board.merge";
+  | "board.merge"
+  | "board.snapshot"
+  | "comment.add"
+  | "comment.delete";
 
 export type CloudModeInfo = {
   groupId: string;

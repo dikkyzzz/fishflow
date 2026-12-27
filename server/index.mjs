@@ -4,6 +4,16 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { WebSocketServer } from "ws";
 import { openDatabase } from "./store.mjs";
+import {
+  PermissionError,
+  assertBoardOpAllowed,
+  canKickMember,
+  canManageGroupWorkflow,
+  canSetMemberRole,
+  canViewMainCode,
+  normalizeRole,
+  roleLabelId,
+} from "./permissions.mjs";
 
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no ambiguous O/0, I/1
 
@@ -208,14 +218,24 @@ export function createTaskFlowServer(options = {}) {
 
   // ---- Group helpers ----
   function getRole(groupId, userId) {
+    if (!groupId || !userId) return null;
     const row = db
       .prepare("SELECT role FROM members WHERE group_id = ? AND user_id = ?")
       .get(groupId, userId);
-    return row ? row.role : null;
+    return row ? normalizeRole(row.role) : null;
   }
 
   function getGroupRow(groupId) {
     return db.prepare("SELECT * FROM groups WHERE id = ?").get(groupId);
+  }
+
+  function getUserBrief(userId) {
+    if (!userId) return null;
+    return db.prepare("SELECT id, name, picture FROM users WHERE id = ?").get(userId) || null;
+  }
+
+  function isMemberId(groupId, userId) {
+    return Boolean(getRole(groupId, userId));
   }
 
   function getMembers(groupId) {
@@ -224,7 +244,7 @@ export function createTaskFlowServer(options = {}) {
         `SELECT m.user_id AS id, u.name, u.email, u.picture, m.role, m.joined_at
          FROM members m JOIN users u ON u.id = m.user_id
          WHERE m.group_id = ?
-         ORDER BY CASE WHEN m.role = 'owner' THEN 0 ELSE 1 END, m.joined_at ASC`,
+         ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'lead' THEN 1 WHEN 'staff' THEN 2 ELSE 3 END, m.joined_at ASC`,
       )
       .all(groupId)
       .map((r) => ({
@@ -232,26 +252,80 @@ export function createTaskFlowServer(options = {}) {
         name: r.name,
         email: r.email,
         picture: r.picture,
-        role: r.role,
+        role: normalizeRole(r.role) || "staff",
         joinedAt: r.joined_at,
         online: isUserOnline(r.id),
       }));
   }
 
+  function ensureViewerCode(row) {
+    if (row.viewer_code) return row.viewer_code;
+    const code = generateUniqueGroupCode();
+    db.prepare("UPDATE groups SET viewer_code = ? WHERE id = ?").run(code, row.id);
+    return code;
+  }
+
   function serializeGroup(row, role) {
+    const canonicalRole = normalizeRole(role);
+    const viewerCode = row ? ensureViewerCode(row) : null;
     const countRow = db.prepare("SELECT COUNT(*) AS c FROM members WHERE group_id = ?").get(row.id);
     const members = getMembers(row.id);
     return {
       id: row.id,
-      code: row.code,
+      code: canViewMainCode(canonicalRole) ? row.code : null,
+      viewerCode: canViewMainCode(canonicalRole) ? viewerCode : null,
       name: row.name,
-      role,
+      role: canonicalRole,
       memberCount: countRow?.c ?? members.length,
       createdAt: row.created_at,
       members,
       onlineUserIds: members.filter((m) => m.online).map((m) => m.id),
+      requireDoneApproval: Boolean(row.require_done_approval),
     };
   }
+
+  function broadcastGroupMeta(groupId) {
+    const row = getGroupRow(groupId);
+    if (!row) return;
+    const members = getMembers(groupId);
+    // Never include invite codes in broadcasts — each client fetches its own role-scoped group record.
+    broadcastToGroup(groupId, {
+      type: "group-updated",
+      group: {
+        id: groupId,
+        name: row.name,
+        memberCount: members.length,
+        members,
+        requireDoneApproval: Boolean(row.require_done_approval),
+      },
+    });
+  }
+
+  function generateUniqueGroupCode() {
+    let code = randomCode();
+    while (db.prepare("SELECT id FROM groups WHERE code = ? OR viewer_code = ?").get(code, code)) {
+      code = randomCode();
+    }
+    return code;
+  }
+
+  function clearAssigneeForDepartedMember(groupId, departedUserId) {
+    const board = getBoardState(groupId);
+    const hasAssigned = board.tasks.some((t) => t.assigneeId === departedUserId);
+    if (!hasAssigned) return;
+    const nextTasks = board.tasks.map((t) =>
+      t.assigneeId === departedUserId
+        ? { ...t, assigneeId: null, assigneeName: null, assigneePicture: null, updatedAt: nowIso() }
+        : t,
+    );
+    setBoardState(groupId, board.columns, nextTasks, board.revision + 1);
+    broadcastToGroup(groupId, {
+      type: "board-snapshot",
+      groupId,
+      board: { columns: board.columns, tasks: nextTasks, revision: board.revision + 1 },
+    });
+  }
+
 
   function logActivity(groupId, user, action, summary, entityId = null) {
     const entry = {
@@ -310,15 +384,78 @@ export function createTaskFlowServer(options = {}) {
   const priorityLabelId = (p) => PRIORITY_LABELS_ID[p] || p;
 
   // ---- Activity summary templates (canonical Indonesian; actor identity is server-verified) ----
-  function applyBoardOp(groupId, user, op, payload) {
+  function applyBoardOp(groupId, user, op, rawPayload, actorRole) {
+    const payload = rawPayload || {};
+    const group = getGroupRow(groupId);
+    const role = actorRole || getRole(groupId, user.id);
+    if (!role) throw new PermissionError("Anda bukan anggota grup ini");
+
     const board = getBoardState(groupId);
+    // Enforce permissions before touching state (throws PermissionError -> 403)
+    assertBoardOpAllowed({
+      role,
+      userId: user.id,
+      board,
+      group,
+      op,
+      payload,
+      isMemberId: (uidValue) => isMemberId(groupId, uidValue),
+    });
+
     let columns = board.columns;
     let tasks = board.tasks;
     let summary = "Memperbarui papan";
-    let entityId = payload.id || null;
+    let entityId = payload.id || payload.taskId || null;
+    let effectivePayload = payload;
     const nextRev = board.revision + 1;
 
     const touchTask = (t) => ({ ...t, updatedAt: nowIso() });
+    const resolveAssignee = (assigneeId) => {
+      if (!assigneeId) return { assigneeId: null, assigneeName: null, assigneePicture: null };
+      const u = getUserBrief(String(assigneeId));
+      if (!u || !isMemberId(groupId, u.id)) {
+        throw new PermissionError("Penanggung jawab (PIC) harus merupakan anggota grup ini.");
+      }
+      return { assigneeId: u.id, assigneeName: u.name, assigneePicture: u.picture || "" };
+    };
+    const normalizeComments = (raw) => {
+      if (!Array.isArray(raw)) return [];
+      return raw.slice(-200).map((c) => {
+        const authorId = c && typeof c.userId === "string" ? c.userId : "";
+        const author = getUserBrief(authorId);
+        return {
+          id: String(c?.id || uid()),
+          userId: author ? author.id : user.id,
+          userName: author ? author.name : user.name,
+          userPicture: author ? author.picture || "" : user.picture || "",
+          text: String(c?.text || "").slice(0, 1000),
+          createdAt: c?.createdAt || nowIso(),
+        };
+      });
+    };
+    const normalizeIncomingTask = (t, actor) => {
+      const now = nowIso();
+      const assignee = t.assigneeId && isMemberId(groupId, t.assigneeId) ? resolveAssignee(t.assigneeId) : {
+        assigneeId: null,
+        assigneeName: null,
+        assigneePicture: null,
+      };
+      return {
+        id: String(t.id),
+        title: String(t.title || "Tugas").slice(0, 300),
+        description: String(t.description ?? "").slice(0, 20_000),
+        status: ["todo", "in_progress", "done"].includes(t.status) ? t.status : "todo",
+        priority: ["low", "medium", "high"].includes(t.priority) ? t.priority : "medium",
+        deadline: t.deadline ? String(t.deadline).slice(0, 30) : null,
+        position: String(t.position || "a0"),
+        createdAt: t.createdAt || now,
+        updatedAt: now,
+        completedAt: t.status === "done" ? t.completedAt || now : null,
+        ...assignee,
+        createdById: isMemberId(groupId, t.createdById) ? t.createdById : actor.id,
+        comments: normalizeComments(t.comments),
+      };
+    };
 
     switch (op) {
       case "task.create": {
@@ -327,27 +464,79 @@ export function createTaskFlowServer(options = {}) {
         if (tasks.some((x) => x.id === t.id)) {
           return { state: { columns, tasks, revision: board.revision }, noop: true };
         }
-        tasks = [...tasks, t];
-        summary = `Menambahkan tugas "${t.title}"`;
-        entityId = t.id;
+        const now = nowIso();
+        const assignee = resolveAssignee(t.assigneeId);
+        const cleanTask = {
+          id: String(t.id),
+          title: String(t.title).trim().slice(0, 300),
+          description: String(t.description ?? "").slice(0, 20_000),
+          status: ["todo", "in_progress", "done"].includes(t.status) ? t.status : "todo",
+          priority: ["low", "medium", "high"].includes(t.priority) ? t.priority : "medium",
+          deadline: t.deadline ? String(t.deadline).slice(0, 30) : null,
+          position: String(t.position || "a0"),
+          createdAt: now,
+          updatedAt: now,
+          completedAt: t.status === "done" ? now : null,
+          ...assignee,
+          createdById: user.id,
+          comments: [],
+        };
+        tasks = [...tasks, cleanTask];
+        effectivePayload = { task: cleanTask };
+        summary = `Menambahkan tugas "${cleanTask.title}"${cleanTask.assigneeName ? ` untuk ${cleanTask.assigneeName}` : ""}`;
+        entityId = cleanTask.id;
         break;
       }
       case "task.update": {
         const idx = tasks.findIndex((x) => x.id === payload.id);
         if (idx === -1) return { state: { columns, tasks, revision: board.revision }, noop: true };
         const prev = tasks[idx];
-        const updated = touchTask({ ...prev, ...payload.patch, id: prev.id });
-        tasks = tasks.map((t, i) => (i === idx ? updated : t));
-        const changes = [];
         const p = payload.patch || {};
-        if (p.title && p.title !== prev.title) changes.push(`judul menjadi "${p.title}"`);
-        if (p.priority && p.priority !== prev.priority) changes.push(`prioritas menjadi ${priorityLabelId(p.priority)}`);
-        if (p.status && p.status !== prev.status) changes.push(`status: ${statusLabelId(prev.status)} → ${statusLabelId(p.status)}`);
-        if (p.deadline !== undefined && p.deadline !== prev.deadline) {
-          changes.push(p.deadline ? `tenggat → ${p.deadline}` : "menghapus tenggat");
+        const allowedKeys = [
+          "title",
+          "description",
+          "status",
+          "priority",
+          "deadline",
+          "position",
+          "completedAt",
+          "assigneeId",
+        ];
+        const safePatch = {};
+        for (const k of allowedKeys) {
+          if (Object.prototype.hasOwnProperty.call(p, k)) safePatch[k] = p[k];
         }
-        if (p.description !== undefined && p.description !== prev.description) changes.push("catatan diperbarui");
-        summary = `Mengubah tugas "${updated.title}"${changes.length ? ` (${changes.join(", ")})` : ""}`;
+        if (safePatch.title !== undefined) safePatch.title = String(safePatch.title).slice(0, 300);
+        if (safePatch.description !== undefined) safePatch.description = String(safePatch.description).slice(0, 20_000);
+        if (safePatch.priority !== undefined && !["low", "medium", "high"].includes(safePatch.priority)) {
+          delete safePatch.priority;
+        }
+        if (safePatch.status !== undefined && !["todo", "in_progress", "done"].includes(safePatch.status)) {
+          delete safePatch.status;
+        }
+        if (Object.prototype.hasOwnProperty.call(safePatch, "assigneeId")) {
+          Object.assign(safePatch, resolveAssignee(safePatch.assigneeId));
+        }
+        if (safePatch.status !== undefined && safePatch.status !== prev.status && safePatch.completedAt === undefined) {
+          safePatch.completedAt = safePatch.status === "done" ? nowIso() : null;
+        }
+        const updated = touchTask({ ...prev, ...safePatch, id: prev.id, comments: prev.comments || [] });
+        tasks = tasks.map((t, i) => (i === idx ? updated : t));
+        effectivePayload = { id: prev.id, patch: safePatch };
+        const changes = [];
+        if (safePatch.title && safePatch.title !== prev.title) changes.push(`judul menjadi "${safePatch.title}"`);
+        if (safePatch.priority && safePatch.priority !== prev.priority) changes.push(`prioritas menjadi ${priorityLabelId(safePatch.priority)}`);
+        if (safePatch.status && safePatch.status !== prev.status) changes.push(`status: ${statusLabelId(prev.status)} → ${statusLabelId(safePatch.status)}`);
+        if (safePatch.deadline !== undefined && safePatch.deadline !== prev.deadline) {
+          changes.push(safePatch.deadline ? `tenggat → ${safePatch.deadline}` : "menghapus tenggat");
+        }
+        if (safePatch.assigneeId !== undefined && (safePatch.assigneeId || null) !== (prev.assigneeId || null)) {
+          changes.push(updated.assigneeName ? `PIC → ${updated.assigneeName}` : "PIC dikosongkan");
+        }
+        if (safePatch.description !== undefined && safePatch.description !== prev.description) changes.push("catatan diperbarui");
+        summary = changes.length
+          ? `Mengubah tugas "${updated.title}" (${changes.join(", ")})`
+          : `Memperbarui tugas "${updated.title}"`;
         entityId = updated.id;
         break;
       }
@@ -425,23 +614,83 @@ export function createTaskFlowServer(options = {}) {
         break;
       }
       case "board.merge": {
-        // Merge tasks & columns by id without duplicating existing ones
+        // Merge tasks & columns by id without duplicating existing ones.
+        // Only owner/lead pass assertBoardOpAllowed above. Never trust client summary or comment authors.
         const incomingTasks = Array.isArray(payload.tasks) ? payload.tasks : [];
         const existingIds = new Set(tasks.map((t) => t.id));
-        tasks = [...tasks, ...incomingTasks.filter((t) => !existingIds.has(t.id))];
+        const cleanIncoming = [];
+        for (const t of incomingTasks) {
+          if (!t || !t.id || existingIds.has(t.id)) continue;
+          existingIds.add(t.id);
+          cleanIncoming.push(normalizeIncomingTask(t, user));
+        }
+        const addedCount = cleanIncoming.length;
+        tasks = [...tasks, ...cleanIncoming];
         const incomingCols = Array.isArray(payload.columns) ? payload.columns : [];
         const colMap = new Map(columns.map((c) => [c.id, c]));
         for (const c of incomingCols) {
-          if (!colMap.has(c.id)) colMap.set(c.id, c);
+          if (c && ["todo", "in_progress", "done"].includes(c.id) && !colMap.has(c.id)) {
+            colMap.set(c.id, { id: c.id, title: String(c.title || c.id), position: String(c.position || "a0") });
+          }
         }
         columns = [...colMap.values()];
-        summary = payload.summary || "Menggabungkan data papan";
+        effectivePayload = { columns, tasks };
+        summary = `Menggabungkan ${addedCount} tugas ke dalam papan grup`;
         break;
       }
       case "board.snapshot": {
-        columns = payload.columns || [];
-        tasks = payload.tasks || [];
-        summary = payload.summary || "Menyinkronkan ulang isi papan";
+        const incomingTasks = Array.isArray(payload.tasks) ? payload.tasks : [];
+        tasks = incomingTasks.filter((t) => t && t.id).map((t) => normalizeIncomingTask(t, user));
+        columns = (Array.isArray(payload.columns) ? payload.columns : [])
+          .filter((c) => c && ["todo", "in_progress", "done"].includes(c.id))
+          .map((c, i) => ({ id: c.id, title: String(c.title || c.id), position: String(c.position || `a${i}`) }));
+        effectivePayload = { columns, tasks };
+        summary = `Menyinkronkan ulang isi papan (${tasks.length} tugas)`;
+        break;
+      }
+      case "comment.add": {
+        const idx = tasks.findIndex((x) => x.id === payload.taskId);
+        if (idx === -1) return { state: { columns, tasks, revision: board.revision }, noop: true };
+        const prev = tasks[idx];
+        const cleanText = String(payload.comment?.text ?? payload.text ?? "").trim().slice(0, 1000);
+        const requestedId = payload.comment?.id;
+        const commentId =
+          typeof requestedId === "string" && requestedId.length >= 4 && requestedId.length <= 80
+            ? requestedId
+            : uid();
+        const existing = (prev.comments || []).find((c) => c.id === commentId);
+        if (existing) return { state: { columns, tasks, revision: board.revision }, noop: true };
+        const comment = {
+          id: commentId,
+          userId: user.id,
+          userName: user.name,
+          userPicture: user.picture || "",
+          text: cleanText,
+          createdAt: nowIso(),
+        };
+        const updated = {
+          ...touchTask(prev),
+          comments: [...(prev.comments || []), comment].slice(-200),
+        };
+        tasks = tasks.map((t, i) => (i === idx ? updated : t));
+        effectivePayload = { taskId: prev.id, comment };
+        summary = `Menulis komentar di tugas "${prev.title}": "${cleanText.slice(0, 60)}${cleanText.length > 60 ? "…" : ""}"`;
+        entityId = prev.id;
+        break;
+      }
+      case "comment.delete": {
+        const idx = tasks.findIndex((x) => x.id === payload.taskId);
+        if (idx === -1) return { state: { columns, tasks, revision: board.revision }, noop: true };
+        const prev = tasks[idx];
+        const beforeLen = (prev.comments || []).length;
+        const nextComments = (prev.comments || []).filter((c) => c.id !== payload.commentId);
+        if (nextComments.length === beforeLen) {
+          return { state: { columns, tasks, revision: board.revision }, noop: true };
+        }
+        const updated = touchTask({ ...prev, comments: nextComments });
+        tasks = tasks.map((t, i) => (i === idx ? updated : t));
+        summary = `Menghapus komentar di tugas "${prev.title}"`;
+        entityId = prev.id;
         break;
       }
       default:
@@ -449,7 +698,13 @@ export function createTaskFlowServer(options = {}) {
     }
 
     setBoardState(groupId, columns, tasks, nextRev);
-    return { state: { columns, tasks, revision: nextRev }, noop: false, summary, entityId };
+    return {
+      state: { columns, tasks, revision: nextRev },
+      noop: false,
+      summary,
+      entityId,
+      effectivePayload,
+    };
   }
 
   // ---- Presence & WebSocket broadcast ----
@@ -583,7 +838,7 @@ export function createTaskFlowServer(options = {}) {
 
       // Public endpoints
       if (method === "GET" && pathname === "/health") {
-        return sendHttp(res, 200, { ok: true, service: "fishflow-cloud", time: nowIso() });
+        return sendHttp(res, 200, { ok: true, service: "fishflow-cloud", version: "1.1.0", time: nowIso() });
       }
       if (method === "GET" && pathname === "/config") {
         return sendHttp(res, 200, {
@@ -685,14 +940,14 @@ export function createTaskFlowServer(options = {}) {
         const name = String(body.name || "").trim().slice(0, 60);
         if (!name) return sendHttp(res, 400, { error: "Nama grup wajib diisi" });
 
-        let code = randomCode();
-        while (db.prepare("SELECT id FROM groups WHERE code = ?").get(code)) code = randomCode();
+        const code = generateUniqueGroupCode();
+        const viewerCode = generateUniqueGroupCode();
 
         const groupId = uid();
         const ts = nowIso();
         db.prepare(
-          "INSERT INTO groups (id, code, name, created_by, created_at, updated_at, revision) VALUES (?, ?, ?, ?, ?, ?, 1)",
-        ).run(groupId, code, name, user.id, ts, ts);
+          "INSERT INTO groups (id, code, viewer_code, name, created_by, created_at, updated_at, revision) VALUES (?, ?, ?, ?, ?, ?, ?, 1)",
+        ).run(groupId, code, viewerCode, name, user.id, ts, ts);
         db.prepare("INSERT INTO members (group_id, user_id, role, joined_at) VALUES (?, ?, 'owner', ?)").run(
           groupId,
           user.id,
@@ -716,17 +971,25 @@ export function createTaskFlowServer(options = {}) {
         const body = await readJsonBody(req);
         const code = normalizeCode(body.code);
         if (!code) return sendHttp(res, 400, { error: "Kode undangan wajib diisi" });
-        const row = db.prepare("SELECT * FROM groups WHERE code = ?").get(code);
+        let row = db.prepare("SELECT * FROM groups WHERE code = ? OR viewer_code = ?").get(code, code);
+        if (row && !row.viewer_code) {
+          ensureViewerCode(row);
+          row = getGroupRow(row.id);
+        }
         if (!row) return sendHttp(res, 404, { error: `Grup dengan kode "${code}" tidak ditemukan` });
 
         const already = getRole(row.id, user.id);
         if (!already) {
-          db.prepare("INSERT INTO members (group_id, user_id, role, joined_at) VALUES (?, ?, 'editor', ?)").run(
+          // Code identifies whether user joins as staff (main code) or viewer (viewer-only code)
+          const isViewerCode = Boolean(row.viewer_code) && code === row.viewer_code;
+          const joinRole = isViewerCode ? "viewer" : "staff";
+          db.prepare("INSERT INTO members (group_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)").run(
             row.id,
             user.id,
+            joinRole,
             nowIso(),
           );
-          logActivity(row.id, user, "member.joined", `Bergabung ke grup sebagai Editor`);
+          logActivity(row.id, user, "member.joined", `Bergabung ke grup sebagai ${roleLabelId(joinRole)}`);
         }
         broadcastPresence(row.id);
         return sendHttp(res, 200, { group: serializeGroup(row, getRole(row.id, user.id)), joined: !already });
@@ -754,22 +1017,30 @@ export function createTaskFlowServer(options = {}) {
           const body = await readJsonBody(req);
           const op = String(body.op || "");
           const payload = body.payload || {};
-          const resOp = applyBoardOp(groupId, user, op, payload);
-          if (!resOp.noop) {
-            logActivity(groupId, user, `board.${op}`, resOp.summary, resOp.entityId);
-            broadcastToGroup(groupId, {
-              type: "board-op",
-              groupId,
-              op,
-              payload,
-              actor: { id: user.id, name: user.name },
-              clientMutationId: body.clientMutationId || null,
-              originClientId: body.originClientId || null,
-              revision: resOp.state.revision,
-              serverTime: nowIso(),
-            });
+          try {
+            const resOp = applyBoardOp(groupId, user, op, payload, role);
+            if (!resOp.noop) {
+              logActivity(groupId, user, `board.${op}`, resOp.summary, resOp.entityId);
+              broadcastToGroup(groupId, {
+                type: "board-op",
+                groupId,
+                op,
+                payload: resOp.effectivePayload || payload,
+                actor: { id: user.id, name: user.name },
+                clientMutationId: body.clientMutationId || null,
+                originClientId: body.originClientId || null,
+                revision: resOp.state.revision,
+                serverTime: nowIso(),
+              });
+            }
+            return sendHttp(res, 200, { ok: true, board: resOp.state });
+          } catch (err) {
+            if (err instanceof PermissionError) {
+              return sendHttp(res, 403, { error: err.message, code: "FORBIDDEN_OP" });
+            }
+            const msg = err instanceof Error ? err.message : "Operasi gagal";
+            return sendHttp(res, 400, { error: msg });
           }
-          return sendHttp(res, 200, { ok: true, board: resOp.state });
         }
         if (method === "GET" && subPath === "messages") {
           const limit = Math.min(Number(url.searchParams.get("limit")) || 100, 300);
@@ -807,7 +1078,7 @@ export function createTaskFlowServer(options = {}) {
             })),
           });
         }
-          if (method === "POST" && subPath === "rename") {
+        if (method === "POST" && subPath === "rename") {
           if (role !== "owner") return sendHttp(res, 403, { error: "Hanya Pemilik grup yang dapat mengganti nama grup" });
           const body = await readJsonBody(req);
           const name = String(body.name || "").trim().slice(0, 60);
@@ -815,41 +1086,158 @@ export function createTaskFlowServer(options = {}) {
           const oldName = group.name;
           db.prepare("UPDATE groups SET name = ?, updated_at = ? WHERE id = ?").run(name, nowIso(), groupId);
           logActivity(groupId, user, "group.renamed", `Mengubah nama grup dari "${oldName}" menjadi "${name}"`);
-          broadcastToGroup(groupId, { type: "group-updated", group: serializeGroup(getGroupRow(groupId), null) });
+          broadcastGroupMeta(groupId);
           return sendHttp(res, 200, { group: serializeGroup(getGroupRow(groupId), role) });
         }
         if (method === "POST" && subPath === "regenerate-code") {
-          if (role !== "owner") return sendHttp(res, 403, { error: "Hanya Pemilik grup yang dapat membuat ulang kode undangan" });
-          let code = randomCode();
-          while (db.prepare("SELECT id FROM groups WHERE code = ?").get(code)) code = randomCode();
-          db.prepare("UPDATE groups SET code = ?, updated_at = ? WHERE id = ?").run(code, nowIso(), groupId);
-          logActivity(groupId, user, "group.code_reset", `Memperbarui kode undangan grup`);
-          broadcastToGroup(groupId, { type: "group-updated", group: { id: groupId, code, name: group.name } });
+          if (!canViewMainCode(role)) {
+            return sendHttp(res, 403, { error: "Hanya Pemilik atau Ketua Tim yang dapat membuat ulang kode undangan" });
+          }
+          const body = await readJsonBody(req).catch(() => ({}));
+          const kind = body?.kind === "viewer" ? "viewer" : "main";
+          const newCode = generateUniqueGroupCode();
+          if (kind === "viewer") {
+            db.prepare("UPDATE groups SET viewer_code = ?, updated_at = ? WHERE id = ?").run(newCode, nowIso(), groupId);
+            logActivity(groupId, user, "group.code_reset", "Membuat ulang kode khusus Pengamat");
+          } else {
+            db.prepare("UPDATE groups SET code = ?, updated_at = ? WHERE id = ?").run(newCode, nowIso(), groupId);
+            logActivity(groupId, user, "group.code_reset", "Membuat ulang kode undangan anggota utama");
+          }
+          broadcastGroupMeta(groupId);
           return sendHttp(res, 200, { group: serializeGroup(getGroupRow(groupId), role) });
+        }
+        if (method === "POST" && subPath === "settings") {
+          if (!canManageGroupWorkflow(role)) {
+            return sendHttp(res, 403, { error: "Hanya Pemilik atau Ketua Tim yang dapat mengubah pengaturan alur kerja grup" });
+          }
+          const body = await readJsonBody(req);
+          if (typeof body.requireDoneApproval === "boolean") {
+            const val = body.requireDoneApproval ? 1 : 0;
+            db.prepare("UPDATE groups SET require_done_approval = ?, updated_at = ? WHERE id = ?").run(val, nowIso(), groupId);
+            logActivity(
+              groupId,
+              user,
+              "group.workflow_updated",
+              body.requireDoneApproval
+                ? "Mengaktifkan persetujuan Ketua Tim untuk memindahkan tugas ke Selesai"
+                : "Menonaktifkan persetujuan Ketua Tim untuk memindahkan tugas ke Selesai",
+            );
+          }
+          broadcastGroupMeta(groupId);
+          return sendHttp(res, 200, { group: serializeGroup(getGroupRow(groupId), role) });
+        }
+        const memberRoleMatch = subPath.match(/^members\/([^/]+)\/role$/);
+        if (method === "POST" && memberRoleMatch) {
+          const targetId = memberRoleMatch[1];
+          const body = await readJsonBody(req);
+          const nextRole = String(body.role || "");
+          const targetRole = getRole(groupId, targetId);
+          if (!targetRole) return sendHttp(res, 404, { error: "Anggota tidak ditemukan di grup ini" });
+          if (nextRole === "owner") {
+            return sendHttp(res, 400, { error: "Gunakan endpoint transfer kepemilikan untuk memindahkan peran Pemilik" });
+          }
+          if (!canSetMemberRole(role, nextRole)) {
+            return sendHttp(res, 403, { error: "Hanya Pemilik grup yang dapat mengubah peran anggota" });
+          }
+          if (targetRole === "owner") {
+            return sendHttp(res, 400, { error: "Peran Pemilik hanya dapat dipindahkan melalui Transfer Kepemilikan" });
+          }
+          db.prepare("UPDATE members SET role = ? WHERE group_id = ? AND user_id = ?").run(nextRole, groupId, targetId);
+          const targetUser = getUserById(targetId);
+          logActivity(
+            groupId,
+            user,
+            "member.role_changed",
+            `Mengubah peran ${targetUser?.name || "anggota"} dari ${roleLabelId(targetRole)} menjadi ${roleLabelId(nextRole)}`,
+          );
+          // Notify role change so target refreshes their own role-scoped group info
+          broadcastGroupMeta(groupId);
+          const targetUserRow = targetUser;
+          if (targetUserRow) {
+            for (const [uidKey, sockets] of onlineSockets.entries()) {
+              if (uidKey !== targetId) continue;
+              for (const s of sockets) {
+                if (s.readyState === 1) {
+                  sendJson(s, { type: "membership-role-changed", groupId, role: nextRole });
+                }
+              }
+            }
+          }
+          return sendHttp(res, 200, { group: serializeGroup(getGroupRow(groupId), role) });
+        }
+        if (method === "POST" && subPath === "transfer-ownership") {
+          if (role !== "owner") {
+            return sendHttp(res, 403, { error: "Hanya Pemilik saat ini yang dapat mentransfer kepemilikan grup" });
+          }
+          const body = await readJsonBody(req);
+          const targetId = String(body.userId || "");
+          const targetRole = getRole(groupId, targetId);
+          if (!targetRole || targetId === user.id) {
+            return sendHttp(res, 400, { error: "Pilih anggota lain di grup ini sebagai Pemilik baru" });
+          }
+          const targetUser = getUserById(targetId);
+          const ts = nowIso();
+          db.exec("BEGIN");
+          try {
+            db.prepare("UPDATE members SET role = 'owner' WHERE group_id = ? AND user_id = ?").run(groupId, targetId);
+            // Previous owner becomes Ketua Tim (can still leave voluntarily afterwards)
+            db.prepare("UPDATE members SET role = 'lead' WHERE group_id = ? AND user_id = ?").run(groupId, user.id);
+            db.prepare("UPDATE groups SET created_by = ?, updated_at = ? WHERE id = ?").run(targetId, ts, groupId);
+            db.exec("COMMIT");
+          } catch (err) {
+            db.exec("ROLLBACK");
+            throw err;
+          }
+          logActivity(
+            groupId,
+            user,
+            "group.ownership_transferred",
+            `Mentransfer kepemilikan grup kepada ${targetUser?.name || "anggota"} (peran Anda kini Ketua Tim)`,
+          );
+          broadcastGroupMeta(groupId);
+          return sendHttp(res, 200, { group: serializeGroup(getGroupRow(groupId), "lead") });
         }
         const memberMatch = subPath.match(/^members\/([^/]+)$/);
         if (method === "DELETE" && memberMatch) {
-          if (role !== "owner") return sendHttp(res, 403, { error: "Hanya Pemilik grup yang dapat mengeluarkan anggota" });
           const targetId = memberMatch[1];
-          if (targetId === user.id) return sendHttp(res, 400, { error: "Pemilik tidak bisa mengeluarkan dirinya sendiri" });
+          const targetRole = getRole(groupId, targetId);
+          if (!targetRole) return sendHttp(res, 404, { error: "Anggota tidak ditemukan di grup ini" });
+          if (targetId === user.id) return sendHttp(res, 400, { error: "Gunakan fitur Keluar Grup untuk keluar sendiri" });
+          if (!canKickMember(role, targetRole)) {
+            return sendHttp(res, 403, {
+              error:
+                role === "lead"
+                  ? "Ketua Tim hanya dapat mengeluarkan Staf atau Pengamat, bukan Pemilik atau sesama Ketua Tim."
+                  : "Hanya Pemilik atau Ketua Tim yang dapat mengeluarkan anggota.",
+            });
+          }
           const target = getUserById(targetId);
           db.prepare("DELETE FROM members WHERE group_id = ? AND user_id = ?").run(groupId, targetId);
-          logActivity(groupId, user, "member.removed", `Mengeluarkan ${target?.name || "anggota"} dari grup`);
+          clearAssigneeForDepartedMember(groupId, targetId);
+          logActivity(
+            groupId,
+            user,
+            "member.removed",
+            `Mengeluarkan ${target?.name || "anggota"} (${roleLabelId(targetRole)}) dari grup`,
+          );
           broadcastToGroup(groupId, { type: "membership-removed", groupId, userId: targetId });
           unsubscribeUserSockets(targetId, groupId);
+          broadcastGroupMeta(groupId);
           broadcastPresence(groupId);
           return sendHttp(res, 200, { ok: true });
         }
         if (method === "POST" && subPath === "leave") {
           if (role === "owner") {
             return sendHttp(res, 400, {
-              error: "Anda adalah Pemilik grup. Gunakan 'Hapus grup' jika ingin membubarkan grup untuk semua anggota.",
+              error: "Anda adalah Pemilik grup. Transfer kepemilikan ke anggota lain terlebih dahulu, atau Hapus grup.",
             });
           }
           db.prepare("DELETE FROM members WHERE group_id = ? AND user_id = ?").run(groupId, user.id);
-          logActivity(groupId, user, "member.left", `Keluar dari grup`);
+          clearAssigneeForDepartedMember(groupId, user.id);
+          logActivity(groupId, user, "member.left", "Keluar dari grup");
           broadcastToGroup(groupId, { type: "membership-removed", groupId, userId: user.id });
           unsubscribeUserSockets(user.id, groupId);
+          broadcastGroupMeta(groupId);
           broadcastPresence(groupId);
           return sendHttp(res, 200, { ok: true });
         }
@@ -875,7 +1263,7 @@ export function createTaskFlowServer(options = {}) {
         message.includes("issuer") ||
         message.includes("OAuth") ||
         message.includes("Algoritma");
-      return sendHttp(res, isAuthError ? 401 : 500, { error: message });
+      return sendHttp(res, err instanceof PermissionError ? 403 : isAuthError ? 401 : 500, { error: message });
     }
   });
 
@@ -964,14 +1352,27 @@ export function createTaskFlowServer(options = {}) {
             }
             const current = getBoardState(groupId);
             // Detect concurrent edits based on stale revision, but still merge non-conflicting item ops
-            const res = applyBoardOp(groupId, user, op, payload || {});
+            let res;
+            try {
+              res = applyBoardOp(groupId, user, op, payload || {}, role);
+            } catch (err) {
+              return sendJson(ws, {
+                type: "op-rejected",
+                groupId,
+                clientMutationId,
+                forbidden: err instanceof PermissionError,
+                error: err instanceof Error ? err.message : "Operasi ditolak server",
+              });
+            }
             if (!res.noop) {
               logActivity(groupId, user, `board.${op}`, res.summary, res.entityId);
+              // Broadcast to everyone (including the actor's other tabs/devices) using server-normalized payload.
+              // Sender dedupes by clientMutationId/originClientId; comments & normalized fields apply cleanly.
               broadcastToGroup(groupId, {
                 type: "board-op",
                 groupId,
                 op,
-                payload,
+                payload: res.effectivePayload || payload || {},
                 actor: { id: user.id, name: user.name },
                 clientMutationId,
                 originClientId: msg.originClientId || null,

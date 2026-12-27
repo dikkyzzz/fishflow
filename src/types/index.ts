@@ -15,6 +15,15 @@ export interface Column {
 export const PRIORITIES = ["low", "medium", "high"] as const;
 export type Priority = (typeof PRIORITIES)[number];
 
+export interface TaskComment {
+  id: string;
+  userId: string;
+  userName: string;
+  userPicture?: string;
+  text: string;
+  createdAt: string;
+}
+
 export interface Task {
   id: string;
   title: string;
@@ -28,6 +37,14 @@ export interface Task {
   createdAt: string;
   updatedAt: string;
   completedAt: string | null;
+  /** Person responsible (PIC) — user id in cloud group, or null */
+  assigneeId?: string | null;
+  assigneeName?: string | null;
+  assigneePicture?: string | null;
+  /** Verified creator user id (set by server on cloud boards) */
+  createdById?: string | null;
+  /** Progress comments with verified author name & timestamp */
+  comments?: TaskComment[];
 }
 
 export interface CreateTaskInput {
@@ -36,6 +53,7 @@ export interface CreateTaskInput {
   status?: ColumnId;
   priority?: Priority;
   deadline?: string | null;
+  assigneeId?: string | null;
 }
 
 export interface UpdateTaskInput {
@@ -44,6 +62,7 @@ export interface UpdateTaskInput {
   status?: ColumnId;
   priority?: Priority;
   deadline?: string | null;
+  assigneeId?: string | null;
 }
 
 export type ThemeMode = "light" | "dark" | "system";
@@ -63,6 +82,8 @@ export interface FilterState {
   priorities: Priority[];
   deadline: DeadlineFilter;
   sortMode: SortMode;
+  /** "all" | "me" | "unassigned" | specific userId */
+  assigneeFilter: string;
 }
 
 export type ShortcutPreset = "Ctrl+Shift+Space" | "Ctrl+Alt+T" | "Ctrl+Shift+J";
@@ -122,6 +143,7 @@ export const DEFAULT_FILTER_STATE: FilterStateSnapshot = {
   priorities: [],
   deadline: "all",
   sortMode: "manual",
+  assigneeFilter: "all",
 };
 
 // ---- Cloud collaboration & auth domain types ----
@@ -134,27 +156,29 @@ export interface UserProfile {
   createdAt?: string;
 }
 
+export type GroupRole = "owner" | "lead" | "staff" | "viewer";
+
 export interface GroupMember {
   id: string;
   name: string;
   email: string;
   picture: string;
-  role: "owner" | "editor";
+  role: GroupRole;
   joinedAt: string;
   online: boolean;
 }
 
-export type GroupRole = "owner" | "editor";
-
 export interface CloudGroup {
   id: string;
-  code: string;
+  code: string | null;
+  viewerCode?: string | null;
   name: string;
   role: GroupRole | null;
   memberCount: number;
   createdAt: string;
   members: GroupMember[];
   onlineUserIds: string[];
+  requireDoneApproval?: boolean;
 }
 
 export interface ChatMessage {

@@ -1,4 +1,4 @@
-import type { Column, Task } from "@/types";
+import type { Column, Task, TaskComment } from "@/types";
 import type { BoardOpName } from "@/cloud/syncBridge";
 import { sortByPosition } from "@/lib/ordering";
 
@@ -20,7 +20,18 @@ export function applyBoardOpToState(
   switch (op) {
     case "task.create": {
       const t = payload.task as Task | undefined;
-      if (!t || !t.id || state.tasks.some((x) => x.id === t.id)) return state;
+      if (!t || !t.id) return state;
+      const existing = state.tasks.find((x) => x.id === t.id);
+      if (existing) {
+        // Converge optimistic local task with server-normalized fields (PIC name, createdBy, etc.)
+        const mergedComments = [...(t.comments || []), ...(existing.comments || [])];
+        const seen = new Set<string>();
+        const comments = mergedComments.filter((c) => (seen.has(c.id) ? false : (seen.add(c.id), true)));
+        return {
+          ...state,
+          tasks: state.tasks.map((x) => (x.id === t.id ? { ...t, comments: comments.length ? comments : x.comments } : x)),
+        };
+      }
       return { ...state, tasks: [...state.tasks, t] };
     }
 
@@ -112,7 +123,60 @@ export function applyBoardOpToState(
       const incomingTasks = Array.isArray(payload.tasks) ? (payload.tasks as Task[]) : [];
       const ids = new Set(state.tasks.map((t) => t.id));
       const merged = [...state.tasks, ...incomingTasks.filter((t) => !ids.has(t.id))];
-      return { ...state, tasks: merged };
+      const incomingCols = Array.isArray(payload.columns) ? (payload.columns as Column[]) : [];
+      const columns = incomingCols.length === 3 ? sortByPosition(incomingCols) : state.columns;
+      return { ...state, columns, tasks: merged };
+    }
+
+    case "board.snapshot": {
+      const cols = payload.columns as Column[] | undefined;
+      const tasks = payload.tasks as Task[] | undefined;
+      if (Array.isArray(tasks)) {
+        return {
+          columns: Array.isArray(cols) && cols.length === 3 ? sortByPosition(cols) : state.columns,
+          tasks: sortByPosition(tasks),
+        };
+      }
+      return state;
+    }
+
+    case "comment.add": {
+      const taskId = String(payload.taskId || "");
+      const comment = payload.comment as TaskComment | undefined;
+      if (!taskId || !comment || !comment.id || !comment.text) return state;
+      return {
+        ...state,
+        tasks: state.tasks.map((task) => {
+          if (task.id !== taskId) return task;
+          const existing = task.comments || [];
+          if (existing.some((c) => c.id === comment.id)) {
+            // Replace optimistic entry with server-normalized version (convergent, no duplicates)
+            return {
+              ...task,
+              comments: existing.map((c) => (c.id === comment.id ? comment : c)),
+              updatedAt: nowIso,
+            };
+          }
+          return { ...task, comments: [...existing, comment], updatedAt: nowIso };
+        }),
+      };
+    }
+
+    case "comment.delete": {
+      const taskId = String(payload.taskId || "");
+      const commentId = String(payload.commentId || "");
+      return {
+        ...state,
+        tasks: state.tasks.map((task) =>
+          task.id === taskId
+            ? {
+                ...task,
+                comments: (task.comments || []).filter((c) => c.id !== commentId),
+                updatedAt: nowIso,
+              }
+            : task,
+        ),
+      };
     }
 
     default:

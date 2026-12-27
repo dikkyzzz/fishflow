@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
+  CircleHelp,
   Copy,
   LogIn,
   MessageSquare,
@@ -18,6 +19,9 @@ import { PERSONAL_GROUP_ID } from "@/types";
 import { isTauriRuntime } from "@/db/client";
 import { useSettingsStore } from "@/stores/settingsStore";
 import { useGroupStore } from "@/stores/groupStore";
+import { useTourStore } from "@/stores/tourStore";
+import { canCreateTask } from "@/lib/permissions";
+import { toast } from "sonner";
 import { minimizeWindow, requestCloseWindow, toggleMaximizeWindow } from "@/desktop/window";
 import { useViewport } from "@/lib/useViewport";
 import { useI18n } from "@/i18n";
@@ -110,6 +114,7 @@ export function TitleBar() {
           <button
             type="button"
             data-tauri-drag-region="false"
+            data-tour="group-members"
             onClick={() => setGroupManageOpen(true)}
             title={t("group.openMembers")}
             aria-label={t("group.openMembers")}
@@ -128,7 +133,14 @@ export function TitleBar() {
             <TooltipTrigger asChild>
               <Button
                 size="sm"
-                onClick={() => openNewTask(null)}
+                data-tour="new-task"
+                onClick={() => {
+                  if (activeCloudGroup && !canCreateTask(activeCloudGroup.role)) {
+                    toast.error(t("perm.noCreate"));
+                    return;
+                  }
+                  openNewTask(null);
+                }}
                 aria-label={t("titleBar.newTask")}
                 className={cn(
                   "rounded-lg shadow-xs",
@@ -183,6 +195,7 @@ export function TitleBar() {
                 onClick={() => setRightPanelOpen(!rightPanelOpen)}
                 aria-label="Chat & Log"
                 data-testid="toggle-collab-panel"
+                data-tour="chat-panel"
                 aria-pressed={rightPanelOpen}
                 className={cn(
                   "relative rounded-lg",
@@ -244,6 +257,28 @@ export function TitleBar() {
             </TooltipContent>
           </Tooltip>
 
+          {!ultraCompact && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  onClick={() => {
+                    useTourStore.getState().start(user?.id || "local");
+                  }}
+                  aria-label={t("titleBar.guide")}
+                  title={t("titleBar.guideTooltip")}
+                  data-testid="replay-tour-button"
+                  data-tour="help-button"
+                  className={cn("rounded-lg", veryNarrow ? "h-7 w-7" : "h-8 w-8")}
+                >
+                  <CircleHelp className="h-3.5 w-3.5" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">{t("titleBar.guideTooltip")}</TooltipContent>
+            </Tooltip>
+          )}
+
           <Tooltip>
             <TooltipTrigger asChild>
               <Button
@@ -251,6 +286,8 @@ export function TitleBar() {
                 size="icon-sm"
                 onClick={openSettings}
                 aria-label="Settings"
+                data-tour="settings-button"
+                data-testid="open-settings-button"
                 className={cn("rounded-lg", veryNarrow ? "h-7 w-7" : "h-8 w-8")}
               >
                 <Settings2 className="h-3.5 w-3.5" />

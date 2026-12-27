@@ -14,10 +14,13 @@ import { SettingsDialog } from "@/components/SettingsDialog";
 import { GoogleLoginDialog } from "@/components/GoogleLoginDialog";
 import { CreateGroupDialog, GroupManageDialog, JoinGroupDialog } from "@/components/GroupDialogs";
 import { CollaborationPanel } from "@/components/CollaborationPanel";
+import { OnboardingTour } from "@/components/OnboardingTour";
+import { useTourStore } from "@/stores/tourStore";
 import { useTaskStore } from "@/stores/taskStore";
 import { useSettingsStore, onExternalAlwaysOnTopChange } from "@/stores/settingsStore";
 import { useGroupStore } from "@/stores/groupStore";
 import { hasActiveFilters, matchesFilter } from "@/lib/filters";
+import { PERSONAL_GROUP_ID } from "@/types";
 import { applyTheme } from "@/desktop/theme";
 import { onTrayNewTask } from "@/desktop/window";
 import { checkDeadlineNotifications } from "@/desktop/notifications";
@@ -117,6 +120,7 @@ export function App() {
   // Global keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (useTourStore.getState().active) return;
       const target = e.target as HTMLElement | null;
       const isTyping =
         target &&
@@ -169,11 +173,20 @@ export function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [openNewTask, openSettings, resetFilter]);
 
+  const currentUserId = useGroupStore((s) => s.user?.id ?? null);
+  const activeGroupId = useGroupStore((s) => s.activeGroupId);
+  const effectiveFilter = useMemo(
+    () =>
+      activeGroupId === PERSONAL_GROUP_ID && filter.assigneeFilter !== "all"
+        ? { ...filter, assigneeFilter: "all" }
+        : filter,
+    [filter, activeGroupId],
+  );
   const filteredTasks = useMemo(() => {
-    return tasks.filter((t) => matchesFilter(t, filter, now));
-  }, [tasks, filter, now]);
+    return tasks.filter((t) => matchesFilter(t, effectiveFilter, now, currentUserId));
+  }, [tasks, effectiveFilter, now, currentUserId]);
 
-  const isFilterActive = hasActiveFilters(filter);
+  const isFilterActive = hasActiveFilters(effectiveFilter);
   const handleAnnounceMove = useCallback((msg: string) => setLiveMessage(msg), []);
 
   const ready = hydratedTasks && hydratedSettings && !error;
@@ -270,6 +283,7 @@ export function App() {
         <CreateGroupDialog />
         <JoinGroupDialog />
         <GroupManageDialog />
+        <OnboardingTour />
         <Toaster />
       </div>
     </TooltipProvider>

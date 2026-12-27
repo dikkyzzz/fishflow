@@ -11,15 +11,31 @@ export function hasActiveFilters(filter: FilterState): boolean {
   return (
     filter.search.trim().length > 0 ||
     filter.priorities.length > 0 ||
-    filter.deadline !== "all"
+    filter.deadline !== "all" ||
+    (Boolean(filter.assigneeFilter) && filter.assigneeFilter !== "all")
   );
 }
 
-export function matchesFilter(task: Task, filter: FilterState, now: Date = new Date()): boolean {
+export function matchesFilter(
+  task: Task,
+  filter: FilterState,
+  now: Date = new Date(),
+  currentUserId: string | null = null,
+): boolean {
   const query = filter.search.trim().toLowerCase();
   if (query) {
-    const haystack = `${task.title}\n${task.description}`.toLowerCase();
+    const commentText = (task.comments || []).map((c) => c.text).join("\n");
+    const haystack = `${task.title}\n${task.description}\n${task.assigneeName || ""}\n${commentText}`.toLowerCase();
     if (!haystack.includes(query)) return false;
+  }
+
+  const assigneeFilter = filter.assigneeFilter || "all";
+  if (assigneeFilter === "me") {
+    if (!currentUserId || task.assigneeId !== currentUserId) return false;
+  } else if (assigneeFilter === "unassigned") {
+    if (task.assigneeId) return false;
+  } else if (assigneeFilter !== "all") {
+    if (task.assigneeId !== assigneeFilter) return false;
   }
 
   if (filter.priorities.length > 0 && !filter.priorities.includes(task.priority)) {

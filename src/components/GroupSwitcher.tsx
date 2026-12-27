@@ -3,6 +3,7 @@ import { PERSONAL_GROUP_ID } from "@/types";
 import { useGroupStore } from "@/stores/groupStore";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/i18n";
+import { roleLabelKey } from "@/lib/permissions";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -49,6 +50,7 @@ export function GroupSwitcher({ compact = false, tiny = false }: { compact?: boo
           data-tauri-drag-region="false"
           aria-label={t("group.switchGroup")}
           data-testid="group-switcher-trigger"
+          data-tour="group-switcher"
           title={activeCloudGroup ? `Grup Cloud: ${activeCloudGroup.name}` : t("group.personalDesc")}
           className={cn(
             "group flex items-center gap-1.5 rounded-lg border border-border bg-card px-2 py-1 text-xs font-medium text-foreground shadow-xs hover:bg-accent transition-colors cursor-pointer min-w-0 shrink",
@@ -123,7 +125,8 @@ export function GroupSwitcher({ compact = false, tiny = false }: { compact?: boo
                 <span className="flex flex-col min-w-0">
                   <span className="truncate font-medium">{g.name}</span>
                   <span className="text-[10px] font-normal text-muted-foreground">
-                    {g.code} · {g.memberCount} {lang === "id" ? "anggota" : "members"}
+                    {g.code ? `${g.code} · ` : ""}
+                    {t(roleLabelKey(g.role))} · {g.memberCount} {lang === "id" ? "anggota" : "members"}
                     {onlineCount > 0 ? ` · ${onlineCount} online` : ""}
                   </span>
                 </span>
@@ -143,7 +146,7 @@ export function GroupSwitcher({ compact = false, tiny = false }: { compact?: boo
         </DropdownMenuItem>
 
         {activeCloudGroup && (
-          <DropdownMenuItem onSelect={() => setGroupManageOpen(true)} data-testid="menu-manage-group">
+          <DropdownMenuItem onSelect={() => setGroupManageOpen(true)} data-testid="menu-manage-group" data-tour="manage-group">
             <Users className="h-3.5 w-3.5" /> {t("group.openMembers")}
           </DropdownMenuItem>
         )}

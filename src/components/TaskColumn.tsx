@@ -44,6 +44,8 @@ interface TaskColumnProps {
   onMoveTaskTo: (taskId: string, status: ColumnId) => void;
   onClearFilterHint?: () => void;
   isFilterActive: boolean;
+  canEditColumns?: boolean;
+  canAddTask?: boolean;
 }
 
 export const TaskColumn = memo(function TaskColumn({
@@ -68,6 +70,8 @@ export const TaskColumn = memo(function TaskColumn({
   onMoveTaskTo,
   onClearFilterHint,
   isFilterActive,
+  canEditColumns = true,
+  canAddTask = true,
 }: TaskColumnProps) {
   const { t, lang } = useI18n();
   const displayTitle = displayColumnTitle({ id, title }, lang);
@@ -95,6 +99,7 @@ export const TaskColumn = memo(function TaskColumn({
     isDragging: isColumnDragging,
   } = useSortable({
     id: `col:${id}`,
+    disabled: !canEditColumns,
     data: {
       type: "column",
       columnId: id,
@@ -219,8 +224,9 @@ export const TaskColumn = memo(function TaskColumn({
                   "font-semibold tracking-tight text-foreground cursor-pointer",
                   dense ? "text-[11px] leading-[1.15] whitespace-normal break-words" : "text-[13px] truncate",
                 )}
-                title={t("column.renameHint")}
+                title={canEditColumns ? t("column.renameHint") : undefined}
                 onDoubleClick={(e) => {
+                  if (!canEditColumns) return;
                   e.stopPropagation();
                   setDraftTitle(displayTitle);
                   setEditingTitle(true);
@@ -236,7 +242,7 @@ export const TaskColumn = memo(function TaskColumn({
         </div>
 
         <div className="flex items-center gap-0 shrink-0">
-          {!editingTitle && !dense && (
+          {!editingTitle && !dense && canEditColumns && (
             <Tooltip>
               <TooltipTrigger asChild>
                 <button
@@ -255,6 +261,7 @@ export const TaskColumn = memo(function TaskColumn({
             </Tooltip>
           )}
 
+          {canAddTask && (
           <Tooltip>
             <TooltipTrigger asChild>
               <button
@@ -271,6 +278,7 @@ export const TaskColumn = memo(function TaskColumn({
             </TooltipTrigger>
             <TooltipContent>{t("column.addTo", { title: displayTitle })}</TooltipContent>
           </Tooltip>
+          )}
 
           <Tooltip>
             <TooltipTrigger asChild>
@@ -289,7 +297,7 @@ export const TaskColumn = memo(function TaskColumn({
             <TooltipContent>{t("column.collapse")}</TooltipContent>
           </Tooltip>
 
-          {!dense && (
+          {!dense && canEditColumns && (
             <Tooltip>
               <TooltipTrigger asChild>
                 <button
@@ -305,7 +313,7 @@ export const TaskColumn = memo(function TaskColumn({
               <TooltipContent>{t("column.dragReorderTip")}</TooltipContent>
             </Tooltip>
           )}
-          {dense && (
+          {dense && canEditColumns && (
             <span
               className="flex h-6 w-4 items-center justify-center text-muted-foreground/50 cursor-grab touch-none"
               {...attributes}
@@ -356,8 +364,8 @@ export const TaskColumn = memo(function TaskColumn({
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.12 }}
-              onClick={() => !highlighted && onAddTask(id)}
-              disabled={highlighted}
+              onClick={() => !highlighted && canAddTask && onAddTask(id)}
+              disabled={highlighted || !canAddTask}
               className={cn(
                 "mt-1 flex w-full flex-col items-center justify-center rounded-lg border border-dashed px-2 text-center transition-colors",
                 dense ? "py-4" : "py-7",
@@ -378,7 +386,9 @@ export const TaskColumn = memo(function TaskColumn({
                   ? t("column.releaseToMove")
                   : isFilterActive
                     ? t("column.tryClearFilters")
-                    : t("column.clickToAdd")}
+                    : canAddTask
+                      ? t("column.clickToAdd")
+                      : ""}
               </span>
               {isFilterActive && !highlighted && onClearFilterHint && (
                 <span

@@ -12,7 +12,7 @@
 
 Ambil versi terbaru di halaman [**Releases**](https://github.com/dikkyzzz/fishflow/releases/latest):
 
-- **`FishFlow_1.0.0_x64-setup.exe`** — installer (disarankan).
+- **`FishFlow_1.1.0_x64-setup.exe`** — installer (disarankan).
 - **`fishflow-portable.exe`** — versi portable, langsung jalan tanpa install.
 
 Kalau muncul peringatan Windows SmartScreen, klik **More info → Run anyway** (installer ini belum memakai sertifikat code-signing berbayar).
@@ -26,18 +26,34 @@ Langsung bisa dipakai begitu aplikasi dibuka. Seret kartu antar kolom (*Belum Di
 
 Fitur desktop yang tersedia: Always on Top (pin di atas jendela lain), tutup ke system tray, jalan otomatis saat Windows nyala, tema gelap/terang, dan notifikasi tenggat waktu.
 
+### Panduan Interaktif (Tour)
+Setelah berhasil login Google, aplikasi otomatis membuka **panduan singkat 8 langkah** bergaya sorot layar (*tour*) yang menunjukkan cara membuat tugas, menggeser kartu, membuka detail dan komentar, mencari tugas, serta berpindah ke Grup Cloud. Tour ini tidak mengunci aplikasi — kamu tetap bisa mengklik papan saat tour berjalan, menekan `Esc` atau **Lewati** kapan saja. Kalau ingin mengulangnya, klik tombol **?** di bilah judul atau buka **Pengaturan → Panduan penggunaan → Mulai Panduan**.
+
 ### Grup Cloud (kolaborasi online)
 1. Klik **Login → Masuk dengan Google**. Alamat server dan Client ID sudah terisi otomatis, jadi kamu cuma perlu memilih akun Google di browser.
-2. Buat grup baru, lalu kirim **kode undangan 6 karakter** ke temanmu.
-3. Temanmu login Google, lalu pilih gabung grup dan masukkan kodenya.
+2. Buat grup baru, lalu buka **Kelola Grup** untuk melihat dua jenis kode undangan:
+   - **Kode Anggota (Staf)** — untuk anggota tim yang ikut mengerjakan tugas.
+   - **Kode Pengamat (Hanya Lihat)** — untuk atasan atau klien yang hanya ingin memantau progres dan menulis komentar tanpa mengubah papan.
+3. Temanmu login Google, pilih **Gabung Grup**, lalu masukkan salah satu kode itu.
 
-Perubahan papan (tambah, ubah, geser kartu) tersinkron otomatis ke semua anggota yang sedang online. Ada juga **chat grup** dan tab **Log Aktivitas** yang mencatat siapa mengubah apa — nama pengambil aksi diambil dari akun Google yang sudah diverifikasi server, jadi tidak bisa dipalsukan dari aplikasi.
+Perubahan papan (tambah, ubah, geser kartu, komentar) tersinkron otomatis ke semua anggota yang sedang online. Ada juga **chat grup** dan tab **Log Aktivitas** yang mencatat siapa mengubah apa — nama pengambil aksi diambil dari akun Google yang sudah diverifikasi server, jadi tidak bisa dipalsukan dari aplikasi.
 
-Peran anggota:
-- **Pemilik**: bisa mengganti nama grup, mengeluarkan anggota, atau menghapus grup.
-- **Editor**: bisa mengubah isi papan dan mengobrol di chat, tapi tidak bisa mengeluarkan anggota lain.
+#### Peran anggota (4 peran)
+Semua batasan peran ini ditegakkan langsung oleh server (bukan cuma disembunyikan di tampilan), jadi permintaan yang dibuat-buat dari luar aplikasi juga akan ditolak (HTTP 403):
 
-Tugas di Papan Pribadi dan di Grup Cloud disimpan terpisah — tugas grup tidak akan tercampur ke database lokalmu.
+- **Pemilik (`owner`, 1 orang per grup)** — akses penuh. Satu-satunya yang bisa mengubah peran anggota (Ketua Tim / Staf / Pengamat), **mentransfer kepemilikan** grup, mengganti nama grup, dan menghapus grup. Pemilik tidak bisa keluar grup sebelum mentransfer kepemilikan ke anggota lain (setelah transfer, pemilik lama otomatis menjadi Ketua Tim).
+- **Ketua Tim (`lead`)** — akses penuh ke papan (buat/edit/hapus/pindah tugas, atur PIC, kelola kolom, impor tugas lokal), melihat dan membuat ulang kedua kode undangan, mengaktifkan opsi **Pindah ke Selesai perlu persetujuan**, serta mengeluarkan Staf atau Pengamat. Tidak bisa mengubah peran anggota, mengganti nama grup, atau menghapus grup.
+- **Staf (`staff`, peran default saat gabung lewat Kode Anggota)** — bisa membuat tugas (PIC hanya diri sendiri atau tanpa PIC), memindahkan tugas yang PIC-nya dirinya sendiri atau belum ada PIC-nya, mengubah catatan (*description*) pada tugas miliknya tersebut, dan menulis komentar. Staf tidak bisa mengubah judul/prioritas/tenggat/PIC tugas orang lain, menghapus tugas, mengatur kolom, atau melihat kode undangan. Kalau opsi persetujuan Selesai aktif, Staf tidak bisa memindahkan kartu ke kolom **Selesai** — harus oleh Ketua Tim atau Pemilik.
+- **Pengamat (`viewer`, peran saat gabung lewat Kode Pengamat)** — hanya melihat papan, progres, dan Log Aktivitas, ikut chat grup, dan menulis komentar progres (bisa menghapus komentarnya sendiri). Tidak bisa mengubah atau menggeser kartu dan tidak bisa melihat kode undangan.
+
+Catatan migrasi: peran lama **Editor** dari versi 1.0 otomatis diubah menjadi **Ketua Tim (`lead`)** saat server diperbarui.
+
+#### PIC (Penanggung Jawab), Filter Tugas Saya, dan Komentar Progres
+- Setiap tugas bisa punya **PIC** (avatar nama anggota tampil di kartu). Pemilik/Ketua Tim bebas memilih PIC dari anggota grup; Staf hanya bisa menetapkan dirinya sendiri atau tanpa PIC saat membuat tugas.
+- Di Grup Cloud, bilah alat (*toolbar*) punya tombol **Tugas Saya** dan dropdown filter per anggota supaya kamu cepat fokus ke tugas yang menjadi tanggung jawabmu.
+- Buka detail kartu untuk menulis **komentar progres** di bagian *Komentar & Progres*. Komentar tersinkron real-time ke semua anggota. Komentar hanya bisa dihapus oleh penulisnya sendiri atau oleh Pemilik/Ketua Tim (moderasi).
+
+Tugas di Papan Pribadi dan di Grup Cloud disimpan terpisah — tugas grup tidak akan tercampur ke database lokalmu, dan Papan Pribadi tidak punya batasan peran.
 
 ### Bahasa
 Default Bahasa Indonesia. Bisa diganti ke English di **Pengaturan**.
@@ -69,7 +85,7 @@ pnpm build:desktop
 
 Hasil build:
 - Aplikasi: `src-tauri/target/release/fishflow.exe`
-- Installer: `src-tauri/target/release/bundle/nsis/FishFlow_1.0.0_x64-setup.exe`
+- Installer: `src-tauri/target/release/bundle/nsis/FishFlow_1.1.0_x64-setup.exe`
 
 Kalau hanya ingin melihat tampilan UI di browser, jalankan `pnpm dev` (fitur SQLite dan integrasi desktop hanya aktif di aplikasi Tauri).
 
@@ -121,8 +137,8 @@ pnpm test           # Unit test frontend
 pnpm test:server    # Test server cloud
 
 # Tes end-to-end Windows (butuh build release & pip install websocket-client)
-pnpm test:e2e:local   # Fitur lokal: drag & drop, SQLite, jendela 560x420, tray, autostart
-pnpm test:e2e:collab  # 2 instance aplikasi nyata: login Google (mock RS256), grup, sync papan, chat, log, kick
+pnpm test:e2e:local   # Fitur lokal: drag & drop, SQLite, jendela 560x420, tray, autostart (13 cek)
+pnpm test:e2e:collab  # 2 instance aplikasi nyata: login Google (mock RS256), tour otomatis, peran, PIC, komentar, chat, transfer kepemilikan, kick
 ```
 
 ## Struktur Folder

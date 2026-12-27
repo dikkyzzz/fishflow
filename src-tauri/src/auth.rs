@@ -156,7 +156,12 @@ pub fn run_google_pkce_flow(
         }
         match listener.accept() {
             Ok((mut stream, _)) => {
+                // On Windows (Winsock), accepted sockets inherit the listener's non-blocking flag.
+                // Switch back to blocking mode with timeouts so multi-segment HTTP headers are read fully
+                // before responding (prevents TCP RST / connection-aborted in the browser).
+                let _ = stream.set_nonblocking(false);
                 let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+                let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
                 let mut reader = BufReader::new(stream.try_clone().map_err(|e| e.to_string())?);
                 let mut first_line = String::new();
                 if reader.read_line(&mut first_line).is_err() || first_line.is_empty() {
@@ -228,6 +233,7 @@ h1{font-size:20px;margin:0 0 10px;color:#dc2626}p{font-size:14px;color:#52525b;l
                 );
                 let _ = stream.write_all(resp.as_bytes());
                 let _ = stream.flush();
+                let _ = stream.shutdown(std::net::Shutdown::Write);
 
                 if let Some(err) = error_param {
                     return Err(format!("Login Google dibatalkan: {err}"));

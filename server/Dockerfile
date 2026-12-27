@@ -5,7 +5,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund
 
-COPY index.mjs store.mjs ./
+COPY index.mjs store.mjs permissions.mjs ./
 
 ENV NODE_ENV=production
 ENV PORT=8787

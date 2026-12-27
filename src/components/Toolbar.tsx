@@ -1,8 +1,9 @@
 import { useRef } from "react";
-import { ArrowUpDown, Check, Filter, RotateCcw, Search, X } from "lucide-react";
+import { ArrowUpDown, Check, Filter, RotateCcw, Search, UserCheck, X } from "lucide-react";
 import type { DeadlineFilter, SortMode } from "@/types";
-import { PRIORITIES } from "@/types";
+import { PERSONAL_GROUP_ID, PRIORITIES } from "@/types";
 import { useSettingsStore } from "@/stores/settingsStore";
+import { useGroupStore } from "@/stores/groupStore";
 import { hasActiveFilters } from "@/lib/filters";
 import { priorityLabel, useI18n } from "@/i18n";
 import { Input } from "@/components/ui/input";
@@ -36,7 +37,17 @@ export function Toolbar({ searchInputRef, filteredCount, totalCount, compact = f
   const internalRef = useRef<HTMLInputElement>(null);
   const inputRef = searchInputRef ?? internalRef;
   const active = hasActiveFilters(filter);
-  const hasNonSearchFilter = filter.priorities.length > 0 || filter.deadline !== "all";
+  const assigneeFilter = filter.assigneeFilter || "all";
+  const hasNonSearchFilter =
+    filter.priorities.length > 0 || filter.deadline !== "all" || assigneeFilter !== "all";
+
+  const activeGroupId = useGroupStore((s) => s.activeGroupId);
+  const groups = useGroupStore((s) => s.groups);
+  const user = useGroupStore((s) => s.user);
+  const isCloud = activeGroupId !== PERSONAL_GROUP_ID;
+  const members = isCloud
+    ? (groups.find((g) => g.id === activeGroupId)?.members ?? [])
+    : [];
 
   const sortLabels: Record<SortMode, string> = {
     manual: t("toolbar.sortManual"),
@@ -63,9 +74,9 @@ export function Toolbar({ searchInputRef, filteredCount, totalCount, compact = f
   ];
 
   return (
-    <div className={cn("flex w-full items-center gap-1.5", compact ? "flex-nowrap" : "flex-nowrap")}>
+    <div data-tour="toolbar" className={cn("flex w-full items-center gap-1.5", compact ? "flex-nowrap" : "flex-nowrap")}>
       {/* Search */}
-      <div className="relative flex-1 min-w-0 max-w-[360px]">
+      <div className="relative flex-1 min-w-0 max-w-[360px]" data-tour="search">
         <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
         <Input
           ref={inputRef}
@@ -101,7 +112,9 @@ export function Toolbar({ searchInputRef, filteredCount, totalCount, compact = f
             <span className="hidden sm:inline">{t("toolbar.filter")}</span>
             {hasNonSearchFilter && (
               <span className="ml-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground">
-                {filter.priorities.length + (filter.deadline !== "all" ? 1 : 0)}
+                {filter.priorities.length +
+                  (filter.deadline !== "all" ? 1 : 0) +
+                  (assigneeFilter !== "all" ? 1 : 0)}
               </span>
             )}
           </Button>
@@ -169,6 +182,28 @@ export function Toolbar({ searchInputRef, filteredCount, totalCount, compact = f
               </div>
             </div>
 
+            {isCloud && (
+              <div data-testid="assignee-filter-section">
+                <p className="mb-2 text-xs font-semibold text-foreground">{t("toolbar.assigneeFilter")}</p>
+                <select
+                  value={assigneeFilter}
+                  onChange={(e) => setFilter({ assigneeFilter: e.target.value })}
+                  aria-label={t("toolbar.assigneeFilter")}
+                  data-testid="assignee-filter-select"
+                  className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground"
+                >
+                  <option value="all">{t("toolbar.allAssignees")}</option>
+                  {user && <option value="me">{t("toolbar.onlyMine")}</option>}
+                  <option value="unassigned">{t("toolbar.unassignedOnly")}</option>
+                  {members.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
             {active && (
               <Button variant="outline" size="sm" className="w-full" onClick={resetFilter}>
                 <RotateCcw className="h-3.5 w-3.5" /> {t("toolbar.resetAll")}
@@ -177,6 +212,28 @@ export function Toolbar({ searchInputRef, filteredCount, totalCount, compact = f
           </div>
         </PopoverContent>
       </Popover>
+
+      {/* My Tasks quick filter (Cloud groups only) */}
+      {isCloud && (
+        <Button
+          variant={assigneeFilter === "me" ? "secondary" : "outline"}
+          size="sm"
+          onClick={() => setFilter({ assigneeFilter: assigneeFilter === "me" ? "all" : "me" })}
+          aria-pressed={assigneeFilter === "me"}
+          title={t("toolbar.myTasksTip")}
+          aria-label={t("toolbar.myTasks")}
+          data-testid="my-tasks-filter-button"
+          data-tour="my-tasks"
+          className={cn(
+            dense ? "h-7 px-2 shrink-0" : "h-8 shrink-0 px-2.5",
+            "gap-1.5",
+            assigneeFilter === "me" && "ring-1 ring-ring/30",
+          )}
+        >
+          <UserCheck className="h-3.5 w-3.5" />
+          <span className={dense ? "hidden xl:inline" : "hidden lg:inline"}>{t("toolbar.myTasks")}</span>
+        </Button>
+      )}
 
       {/* Sort dropdown */}
       <DropdownMenu>

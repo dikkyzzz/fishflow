@@ -11,6 +11,11 @@ export interface DndCallbacksContext {
   rollbackTasks: (snapshot: Task[]) => void;
   moveColumn: (activeId: ColumnId, overId: ColumnId) => Promise<void>;
   onTaskMovedFeedback: (task: Task, previousStatus: ColumnId) => void;
+  /** Optional permission gate before previewing/persisting cross-column moves */
+  authorizeTaskMove?: (task: Task, targetStatus: ColumnId) => { ok: boolean; message?: string };
+  /** Optional permission gate for moving/reordering cards at all */
+  authorizeDragStart?: (kind: "task" | "column", task?: Task) => { ok: boolean; message?: string };
+  onPermissionDenied?: (message?: string) => void;
 }
 
 /** Resolve which column an `over` droppable belongs to (live task state preferred). */
@@ -97,6 +102,19 @@ export function createBoardDragHandlers(ctx: DndCallbacksContext) {
     const type = active.data.current?.type as string | undefined;
     snapshotBeforeDrag = [...ctx.getTasks()];
 
+    if (ctx.authorizeDragStart) {
+      const task =
+        type === "column"
+          ? undefined
+          : ctx.getTasks().find((t) => t.id === String(active.id));
+      const verdict = ctx.authorizeDragStart(type === "column" ? "column" : "task", task);
+      if (!verdict.ok) {
+        ctx.onPermissionDenied?.(verdict.message);
+        onDragCancel();
+        return;
+      }
+    }
+
     if (type === "column") {
       activeKind = "column";
       activeTaskId = null;
@@ -127,6 +145,14 @@ export function createBoardDragHandlers(ctx: DndCallbacksContext) {
     const overColumnRaw = over.data.current?.columnId as ColumnId | undefined;
     const targetColumn = getColumnIdFromDroppable(String(over.id), tasks, overType, overColumnRaw);
     if (!targetColumn || targetColumn === active.status) return;
+
+    if (ctx.authorizeTaskMove) {
+      const verdict = ctx.authorizeTaskMove(active, targetColumn);
+      if (!verdict.ok) {
+        ctx.onPermissionDenied?.(verdict.message);
+        return;
+      }
+    }
 
     const indexInOthers = resolveDropIndexInOthers(
       tasks,
@@ -191,6 +217,30 @@ export function createBoardDragHandlers(ctx: DndCallbacksContext) {
       } else {
         // Dropped on empty column space / drop zone -> place at bottom of target column
         newIndex = siblings.length - 1;
+      }
+
+      // Enforce final authorization against the original snapshot before persisting
+      if (ctx.authorizeTaskMove && snapshot) {
+        const prevMain = snapshot.find((t) => t.id === taskId);
+        if (prevMain && targetColumn !== prevMain.status) {
+          const verdict = ctx.authorizeTaskMove(prevMain, targetColumn);
+          if (!verdict.ok) {
+            ctx.rollbackTasks(snapshot);
+            ctx.onPermissionDenied?.(verdict.message);
+            return;
+          }
+        }
+        for (const cur of ctx.getTasks()) {
+          const prev = snapshot.find((t) => t.id === cur.id);
+          if (prev && prev.status !== cur.status) {
+            const verdict = ctx.authorizeTaskMove(prev, cur.status);
+            if (!verdict.ok) {
+              ctx.rollbackTasks(snapshot);
+              ctx.onPermissionDenied?.(verdict.message);
+              return;
+            }
+          }
+        }
       }
 
       if (oldIndex !== -1 && newIndex !== -1 && oldIndex !== newIndex) {

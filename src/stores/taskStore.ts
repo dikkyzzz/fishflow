@@ -7,6 +7,7 @@ import type {
   ColumnId,
   CreateTaskInput,
   Task,
+  TaskComment,
   UpdateTaskInput,
 } from "@/types";
 import { DEFAULT_COLUMNS } from "@/types";
@@ -22,6 +23,8 @@ import { computeInsertionPosition, reorderColumns, sortByPosition } from "@/lib/
 import { createId } from "@/lib/utils";
 import { columnLabelById, t } from "@/i18n";
 import { isCloudBoardActive, sendCloudBoardOp } from "@/cloud/syncBridge";
+import { findSessionMember, getSessionUser } from "@/lib/sessionContext";
+
 
 interface TaskStoreState {
   tasks: Task[];
@@ -36,6 +39,8 @@ interface TaskStoreState {
   createTask: (input: CreateTaskInput) => Promise<Task>;
   updateTask: (id: string, input: UpdateTaskInput) => Promise<void>;
   toggleTaskDone: (id: string) => Promise<void>;
+  addComment: (taskId: string, text: string) => Promise<boolean>;
+  deleteComment: (taskId: string, commentId: string) => Promise<void>;
   deleteTask: (id: string) => Promise<Task | null>;
   restoreTask: (task: Task) => Promise<void>;
 
@@ -63,7 +68,8 @@ function orderTasksInStatus(tasks: readonly Task[], status: ColumnId): Task[] {
 }
 
 function getLocalActorName(): string {
-  // If user is signed into Google, attribute local log to them as well
+  const cloudUser = getSessionUser();
+  if (cloudUser?.name) return cloudUser.name;
   try {
     const raw = localStorage.getItem("taskflow.lastUserName");
     if (raw) return raw;
@@ -71,6 +77,18 @@ function getLocalActorName(): string {
     // ignore
   }
   return t("group.you");
+}
+
+function resolveAssigneeFields(assigneeId: string | null | undefined): Pick<Task, "assigneeId" | "assigneeName" | "assigneePicture"> {
+  if (!assigneeId) return { assigneeId: null, assigneeName: null, assigneePicture: null };
+  const member = findSessionMember(assigneeId);
+  const user = getSessionUser();
+  const fallbackName = user?.id === assigneeId ? user.name : undefined;
+  return {
+    assigneeId,
+    assigneeName: member?.name ?? fallbackName ?? null,
+    assigneePicture: member?.picture ?? (user?.id === assigneeId ? user.picture : null) ?? null,
+  };
 }
 
 export const useTaskStore = create<TaskStoreState>((set, get) => {
@@ -150,6 +168,7 @@ export const useTaskStore = create<TaskStoreState>((set, get) => {
     }
 
     const now = new Date().toISOString();
+    const assignee = resolveAssigneeFields(input.assigneeId);
     const task: Task = {
       id: createId(),
       title,
@@ -161,6 +180,9 @@ export const useTaskStore = create<TaskStoreState>((set, get) => {
       createdAt: now,
       updatedAt: now,
       completedAt: status === "done" ? now : null,
+      ...assignee,
+      createdById: getSessionUser()?.id ?? null,
+      comments: [],
     };
 
     set((s) => ({ tasks: [...s.tasks, task] }));
@@ -199,6 +221,9 @@ export const useTaskStore = create<TaskStoreState>((set, get) => {
     if (input.description !== undefined) updated.description = input.description.trim();
     if (input.priority !== undefined) updated.priority = input.priority;
     if (input.deadline !== undefined) updated.deadline = input.deadline;
+    if (input.assigneeId !== undefined) {
+      Object.assign(updated, resolveAssigneeFields(input.assigneeId));
+    }
 
     if (input.status !== undefined && input.status !== existing.status) {
       updated.status = input.status;
@@ -216,18 +241,20 @@ export const useTaskStore = create<TaskStoreState>((set, get) => {
     }));
 
     if (isCloudBoardActive()) {
-      await sendCloudBoardOp("task.update", {
-        id,
-        patch: {
-          title: updated.title,
-          description: updated.description,
-          status: updated.status,
-          priority: updated.priority,
-          deadline: updated.deadline,
-          position: updated.position,
-          completedAt: updated.completedAt,
-        },
-      });
+      const patch: Record<string, unknown> = {};
+      if (updated.title !== existing.title) patch.title = updated.title;
+      if (updated.description !== existing.description) patch.description = updated.description;
+      if (updated.status !== existing.status) patch.status = updated.status;
+      if (updated.priority !== existing.priority) patch.priority = updated.priority;
+      if (updated.deadline !== existing.deadline) patch.deadline = updated.deadline;
+      if ((updated.assigneeId || null) !== (existing.assigneeId || null)) patch.assigneeId = updated.assigneeId ?? null;
+      if (updated.position !== existing.position || updated.status !== existing.status) {
+        patch.position = updated.position;
+      }
+      if (updated.completedAt !== existing.completedAt) patch.completedAt = updated.completedAt;
+      if (Object.keys(patch).length > 0) {
+        await sendCloudBoardOp("task.update", { id, patch });
+      }
       return;
     }
 
@@ -241,6 +268,9 @@ export const useTaskStore = create<TaskStoreState>((set, get) => {
         position: updated.position,
         completedAt: updated.completedAt,
         updatedAt: updated.updatedAt,
+        assigneeId: updated.assigneeId,
+        assigneeName: updated.assigneeName,
+        assigneePicture: updated.assigneePicture,
       });
 
       if (existing.status !== updated.status) {
@@ -271,6 +301,62 @@ export const useTaskStore = create<TaskStoreState>((set, get) => {
     if (!task) return;
     const nextStatus: ColumnId = task.status === "done" ? "todo" : "done";
     await get().updateTask(id, { status: nextStatus });
+  },
+
+  addComment: async (taskId, text) => {
+    const clean = text.trim().slice(0, 1000);
+    const task = get().tasks.find((t) => t.id === taskId);
+    if (!clean || !task) return false;
+    const now = new Date().toISOString();
+    const user = getSessionUser();
+    const comment: TaskComment = {
+      id: createId(),
+      userId: user?.id ?? "local",
+      userName: user?.name ?? getLocalActorName(),
+      userPicture: user?.picture ?? "",
+      text: clean,
+      createdAt: now,
+    };
+    const nextComments = [...(task.comments || []), comment];
+    set((s) => ({
+      tasks: s.tasks.map((t) => (t.id === taskId ? { ...t, comments: nextComments, updatedAt: now } : t)),
+    }));
+
+    if (isCloudBoardActive()) {
+      const ok = await sendCloudBoardOp("comment.add", { taskId, comment });
+      if (!ok) {
+        set((s) => ({
+          tasks: s.tasks.map((t) => (t.id === taskId ? { ...t, comments: task.comments || [] } : t)),
+        }));
+      }
+      return ok;
+    }
+
+    try {
+      await updateTaskRow(taskId, { comments: nextComments, updatedAt: now });
+      logLocal("task.comment", `Menulis komentar di tugas "${task.title}"`, taskId);
+      return true;
+    } catch {
+      set((s) => ({
+        tasks: s.tasks.map((t) => (t.id === taskId ? { ...t, comments: task.comments || [] } : t)),
+      }));
+      return false;
+    }
+  },
+
+  deleteComment: async (taskId, commentId) => {
+    const task = get().tasks.find((t) => t.id === taskId);
+    if (!task) return;
+    const nextComments = (task.comments || []).filter((c) => c.id !== commentId);
+    const now = new Date().toISOString();
+    set((s) => ({
+      tasks: s.tasks.map((t) => (t.id === taskId ? { ...t, comments: nextComments, updatedAt: now } : t)),
+    }));
+    if (isCloudBoardActive()) {
+      await sendCloudBoardOp("comment.delete", { taskId, commentId });
+      return;
+    }
+    await updateTaskRow(taskId, { comments: nextComments, updatedAt: now }).catch(() => {});
   },
 
   deleteTask: async (id) => {

@@ -2,12 +2,20 @@ import { memo } from "react";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { motion } from "framer-motion";
-import { Check, Copy, Eye, MoreHorizontal, Trash2 } from "lucide-react";
-import type { ColumnId, Priority, Task } from "@/types";
+import { Check, Copy, Eye, MessageSquare, MoreHorizontal, Trash2 } from "lucide-react";
+import type { ColumnId, GroupRole, Priority, Task } from "@/types";
 import { cn } from "@/lib/utils";
 import { columnLabelById, priorityLabel, useI18n } from "@/i18n";
+import {
+  canDeleteTask,
+  canDragTask,
+  canMoveTask,
+} from "@/lib/permissions";
+import { useGroupStore } from "@/stores/groupStore";
+import { PERSONAL_GROUP_ID } from "@/types";
 import { DeadlineBadge } from "@/components/DeadlineBadge";
 import { PriorityBadge } from "@/components/PriorityBadge";
+import { Avatar } from "@/components/Avatar";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -38,6 +46,30 @@ const DENSE_DOT: Record<Task["priority"], string> = {
   low: "bg-zinc-400",
 };
 
+function useCardPermissions(task: Task) {
+  const activeGroupId = useGroupStore((s) => s.activeGroupId);
+  const groups = useGroupStore((s) => s.groups);
+  const user = useGroupStore((s) => s.user);
+  const isCloud = activeGroupId !== PERSONAL_GROUP_ID;
+  const group = isCloud ? groups.find((g) => g.id === activeGroupId) ?? null : null;
+  const role: GroupRole | null = group ? group.role : null;
+  const requireApproval = Boolean(group?.requireDoneApproval);
+  return {
+    isCloud,
+    role,
+    userId: user?.id,
+    requireApproval,
+    canDelete: !isCloud || canDeleteTask(role),
+    canMoveTo: (target: ColumnId) =>
+      !isCloud || canMoveTask(role, user?.id, task, target, requireApproval),
+    canToggleDone: () => {
+      const target = task.status === "done" ? "todo" : "done";
+      return !isCloud || canMoveTask(role, user?.id, task, target, requireApproval);
+    },
+    canDrag: !isCloud || canDragTask(role, user?.id, task),
+  };
+}
+
 export function TaskCardVisual({
   task,
   compact = false,
@@ -53,6 +85,8 @@ export function TaskCardVisual({
 }: TaskCardVisualProps) {
   const { t } = useI18n();
   const isDone = task.status === "done";
+  const perms = useCardPermissions(task);
+  const commentCount = task.comments?.length ?? 0;
 
   return (
     <motion.div
@@ -87,11 +121,13 @@ export function TaskCardVisual({
           aria-label={isDone ? t("card.markNotDone") : t("card.markDone")}
           onClick={(e) => {
             e.stopPropagation();
-            onToggleDone?.(e);
+            if (perms.canToggleDone()) onToggleDone?.(e);
           }}
+          disabled={!perms.canToggleDone()}
           onPointerDown={(e) => e.stopPropagation()}
           className={cn(
-            "mt-0.5 flex h-[16px] w-[16px] shrink-0 items-center justify-center rounded-full border transition-colors cursor-pointer",
+            "mt-0.5 flex h-[16px] w-[16px] shrink-0 items-center justify-center rounded-full border transition-colors",
+            perms.canToggleDone() ? "cursor-pointer" : "cursor-not-allowed opacity-50",
             isDone
               ? "border-emerald-500 bg-emerald-500 text-white hover:bg-emerald-600"
               : "border-zinc-300 bg-transparent text-transparent hover:border-emerald-500 hover:text-emerald-500 dark:border-zinc-600",
@@ -119,6 +155,11 @@ export function TaskCardVisual({
                 <span>{priorityLabelShortLocal(task.priority)}</span>
               </span>
                   <DeadlineBadge deadline={task.deadline} status={task.status} now={now} compact tiny />
+                  {task.assigneeName && (
+                    <span title={task.assigneeName} className="shrink-0">
+                      <Avatar name={task.assigneeName} picture={task.assigneePicture || undefined} size={15} />
+                    </span>
+                  )}
                 </div>
                 {!isOverlay && !isPlaceholder && (
                   <div
@@ -172,7 +213,21 @@ export function TaskCardVisual({
                 <div className="flex flex-wrap items-center gap-1 min-w-0">
                   <PriorityBadge priority={task.priority} compact={compact} />
                   <DeadlineBadge deadline={task.deadline} status={task.status} now={now} compact={compact} />
+                  {commentCount > 0 && (
+                    <span className="inline-flex items-center gap-0.5 text-[10px] text-muted-foreground" title={t("card.commentsCount", { n: commentCount })}>
+                      <MessageSquare className="h-2.5 w-2.5" /> {commentCount}
+                    </span>
+                  )}
                 </div>
+
+                {task.assigneeName && !compact && (
+                  <span
+                    className="inline-flex items-center gap-1 shrink-0 text-[10px] text-muted-foreground"
+                    title={task.assigneeName}
+                  >
+                    <Avatar name={task.assigneeName} picture={task.assigneePicture || undefined} size={16} />
+                  </span>
+                )}
 
                 {!isOverlay && !isPlaceholder && (
                   <div
@@ -232,41 +287,53 @@ function CardActionsMenuContent({
   onMoveTo?: (status: ColumnId) => void;
 }) {
   const { t } = useI18n();
+  const perms = useCardPermissions(task);
+  const moveTargets = (["todo", "in_progress", "done"] as ColumnId[]).filter(
+    (c) => task.status !== c && perms.canMoveTo(c),
+  );
   return (
     <DropdownMenuContent align="end" className="w-52">
       <DropdownMenuLabel className="text-[11px]">{t("card.manageTask")}</DropdownMenuLabel>
       <DropdownMenuItem onSelect={onOpenDetails}>
         <Eye /> {t("card.openDetails")}
       </DropdownMenuItem>
-      <DropdownMenuItem onSelect={onDuplicate}>
+      <DropdownMenuItem onSelect={onDuplicate} disabled={!perms.canMoveTo("todo") && perms.isCloud}>
         <Copy /> {t("card.duplicateTask")}
       </DropdownMenuItem>
 
-      <DropdownMenuSeparator />
-      <DropdownMenuLabel className="text-[11px]">{t("card.moveTo")}</DropdownMenuLabel>
-      {task.status !== "todo" && (
-        <DropdownMenuItem onSelect={() => onMoveTo?.("todo")}>
-          <span className="h-2 w-2 rounded-full bg-zinc-400" /> {columnLabelById("todo")}
-        </DropdownMenuItem>
-      )}
-      {task.status !== "in_progress" && (
-        <DropdownMenuItem onSelect={() => onMoveTo?.("in_progress")}>
-          <span className="h-2 w-2 rounded-full bg-blue-500" /> {columnLabelById("in_progress")}
-        </DropdownMenuItem>
-      )}
-      {task.status !== "done" && (
-        <DropdownMenuItem onSelect={() => onMoveTo?.("done")}>
-          <span className="h-2 w-2 rounded-full bg-emerald-500" /> {columnLabelById("done")}
-        </DropdownMenuItem>
+      {moveTargets.length > 0 && (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuLabel className="text-[11px]">{t("card.moveTo")}</DropdownMenuLabel>
+          {moveTargets.includes("todo") && (
+            <DropdownMenuItem onSelect={() => onMoveTo?.("todo")}>
+              <span className="h-2 w-2 rounded-full bg-zinc-400" /> {columnLabelById("todo")}
+            </DropdownMenuItem>
+          )}
+          {moveTargets.includes("in_progress") && (
+            <DropdownMenuItem onSelect={() => onMoveTo?.("in_progress")}>
+              <span className="h-2 w-2 rounded-full bg-blue-500" /> {columnLabelById("in_progress")}
+            </DropdownMenuItem>
+          )}
+          {moveTargets.includes("done") && (
+            <DropdownMenuItem onSelect={() => onMoveTo?.("done")}>
+              <span className="h-2 w-2 rounded-full bg-emerald-500" /> {columnLabelById("done")}
+            </DropdownMenuItem>
+          )}
+        </>
       )}
 
-      <DropdownMenuSeparator />
-      <DropdownMenuItem
-        onSelect={onDelete}
-        className="text-destructive focus:text-destructive [&_svg]:text-destructive"
-      >
-        <Trash2 /> {t("card.deleteTask")}
-      </DropdownMenuItem>
+      {perms.canDelete && (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            onSelect={onDelete}
+            className="text-destructive focus:text-destructive [&_svg]:text-destructive"
+          >
+            <Trash2 /> {t("card.deleteTask")}
+          </DropdownMenuItem>
+        </>
+      )}
     </DropdownMenuContent>
   );
 }
@@ -296,8 +363,10 @@ export const SortableTaskCard = memo(function SortableTaskCard({
   onDelete,
   onMoveTo,
 }: SortableTaskCardProps) {
+  const perms = useCardPermissions(task);
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: task.id,
+    disabled: !perms.canDrag,
     data: {
       type: "task",
       taskId: task.id,
@@ -326,9 +395,12 @@ export const SortableTaskCard = memo(function SortableTaskCard({
           onOpenDetails(task.id);
         }
       }}
+      data-tour="task-card"
+      data-can-drag={perms.canDrag ? "true" : "false"}
       className={cn(
         "touch-manipulation rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring",
         isDragging && "z-0",
+        !perms.canDrag && "cursor-default",
       )}
     >
       <TaskCardVisual

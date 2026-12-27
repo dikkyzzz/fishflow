@@ -23,6 +23,20 @@ export interface TaskFormValues {
   status: ColumnId;
   priority: Priority;
   deadline: string | null;
+  assigneeId: string | null;
+}
+
+export interface TaskFieldLocks {
+  title?: boolean;
+  description?: boolean;
+  status?: boolean;
+  priority?: boolean;
+  deadline?: boolean;
+  assignee?: boolean;
+  /** Restrict status options to specific column ids */
+  allowedStatusIds?: ColumnId[];
+  /** Restrict PIC options (e.g. staff can only leave unassigned or self when creating) */
+  allowedAssigneeIds?: Array<string | null>;
 }
 
 export function emptyTaskValues(status: ColumnId = "todo", priority: Priority = "medium"): TaskFormValues {
@@ -32,6 +46,7 @@ export function emptyTaskValues(status: ColumnId = "todo", priority: Priority = 
     status,
     priority,
     deadline: null,
+    assigneeId: null,
   };
 }
 
@@ -42,6 +57,7 @@ export function valuesFromTask(task: Task): TaskFormValues {
     status: task.status,
     priority: task.priority,
     deadline: task.deadline,
+    assigneeId: task.assigneeId ?? null,
   };
 }
 
@@ -50,7 +66,7 @@ interface DeadlinePickerProps {
   onChange: (value: string | null) => void;
 }
 
-export function DeadlinePicker({ value, onChange }: DeadlinePickerProps) {
+export function DeadlinePicker({ value, onChange, disabled = false }: DeadlinePickerProps & { disabled?: boolean }) {
   const { t } = useI18n();
   const datePart = value ? value.split("T")[0] : "";
   const timePart = value ? value.split("T")[1] || "17:00" : "17:00";
@@ -72,6 +88,7 @@ export function DeadlinePicker({ value, onChange }: DeadlinePickerProps) {
             type="date"
             aria-label={t("taskForm.deadlineDate")}
             value={datePart}
+            disabled={disabled}
             onChange={(e) => {
               const v = e.target.value;
               if (!v) {
@@ -93,7 +110,7 @@ export function DeadlinePicker({ value, onChange }: DeadlinePickerProps) {
           }}
           className="w-28"
         />
-        {value && (
+        {value && !disabled && (
           <Button
             type="button"
             variant="ghost"
@@ -105,6 +122,7 @@ export function DeadlinePicker({ value, onChange }: DeadlinePickerProps) {
           </Button>
         )}
       </div>
+      {disabled ? null : (
       <div className="flex flex-wrap items-center gap-1.5">
         <button
           type="button"
@@ -137,6 +155,7 @@ export function DeadlinePicker({ value, onChange }: DeadlinePickerProps) {
           </button>
         )}
       </div>
+      )}
     </div>
   );
 }
@@ -146,9 +165,20 @@ interface TaskFormFieldsProps {
   onChange: (patch: Partial<TaskFormValues>) => void;
   titleInputRef?: React.RefObject<HTMLInputElement>;
   onSubmit?: () => void;
+  locks?: TaskFieldLocks;
+  isCloud?: boolean;
+  members?: Array<{ id: string; name: string }>;
 }
 
-export function TaskFormFields({ values, onChange, titleInputRef, onSubmit }: TaskFormFieldsProps) {
+export function TaskFormFields({
+  values,
+  onChange,
+  titleInputRef,
+  onSubmit,
+  locks,
+  isCloud = false,
+  members = [],
+}: TaskFormFieldsProps) {
   const { t, lang } = useI18n();
   const [titleError, setTitleError] = useState<string | null>(null);
 
@@ -179,6 +209,7 @@ export function TaskFormFields({ values, onChange, titleInputRef, onSubmit }: Ta
           placeholder={t("taskForm.titlePlaceholder")}
           maxLength={200}
           autoComplete="off"
+          disabled={locks?.title}
           aria-invalid={Boolean(titleError)}
         />
         {titleError && <p className="text-xs text-destructive">{titleError}</p>}
@@ -192,6 +223,7 @@ export function TaskFormFields({ values, onChange, titleInputRef, onSubmit }: Ta
           onChange={(e) => onChange({ description: e.target.value })}
           placeholder={t("taskForm.notesPlaceholder")}
           rows={4}
+          disabled={locks?.description}
           className="min-h-[96px]"
         />
       </div>
@@ -199,12 +231,12 @@ export function TaskFormFields({ values, onChange, titleInputRef, onSubmit }: Ta
       <div className="grid grid-cols-2 gap-3">
         <div className="space-y-1.5">
           <Label>{t("taskForm.status")}</Label>
-          <Select value={values.status} onValueChange={(v) => onChange({ status: v as ColumnId })}>
+          <Select value={values.status} onValueChange={(v) => onChange({ status: v as ColumnId })} disabled={locks?.status}>
             <SelectTrigger aria-label="Task status">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {COLUMN_IDS.map((c) => (
+              {COLUMN_IDS.filter((c) => !locks?.allowedStatusIds || locks.allowedStatusIds.includes(c)).map((c) => (
                 <SelectItem key={c} value={c}>
                   {columnLabelById(c, lang)}
                 </SelectItem>
@@ -217,6 +249,7 @@ export function TaskFormFields({ values, onChange, titleInputRef, onSubmit }: Ta
           <Label>{t("taskForm.priority")}</Label>
           <Select
             value={values.priority}
+            disabled={locks?.priority}
             onValueChange={(v) => onChange({ priority: v as Priority })}
           >
             <SelectTrigger aria-label="Task priority">
@@ -243,8 +276,38 @@ export function TaskFormFields({ values, onChange, titleInputRef, onSubmit }: Ta
 
       <div className="space-y-1.5">
         <Label>{t("taskForm.deadline")}</Label>
-        <DeadlinePicker value={values.deadline} onChange={(deadline) => onChange({ deadline })} />
+        <DeadlinePicker value={values.deadline} onChange={(deadline) => onChange({ deadline })} disabled={locks?.deadline} />
       </div>
+
+      {isCloud && (
+        <div className="space-y-1.5">
+          <Label>{t("taskForm.assignee")}</Label>
+          <Select
+            value={values.assigneeId || "__none__"}
+            disabled={locks?.assignee}
+            onValueChange={(v) => onChange({ assigneeId: v === "__none__" ? null : v })}
+          >
+            <SelectTrigger aria-label={t("taskForm.assignee")} data-testid="task-assignee-select">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {(!locks?.allowedAssigneeIds || locks.allowedAssigneeIds.includes(null)) && (
+                <SelectItem value="__none__">{t("taskForm.noAssignee")}</SelectItem>
+              )}
+              {members
+                .filter((m) => !locks?.allowedAssigneeIds || locks.allowedAssigneeIds.includes(m.id))
+                .map((m) => (
+                  <SelectItem key={m.id} value={m.id}>
+                    {m.name}
+                  </SelectItem>
+                ))}
+            </SelectContent>
+          </Select>
+          {locks?.assignee && (
+            <p className="text-[11px] text-muted-foreground">{t("taskForm.assigneeStaffHint")}</p>
+          )}
+        </div>
+      )}
     </div>
   );
 }

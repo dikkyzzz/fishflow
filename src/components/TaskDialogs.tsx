@@ -1,8 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Clock, History, Trash2 } from "lucide-react";
+import { Clock, History, MessageSquare, Send, Trash2, X } from "lucide-react";
+import type { ColumnId, TaskComment } from "@/types";
+import { PERSONAL_GROUP_ID } from "@/types";
 import { useTaskStore } from "@/stores/taskStore";
 import { useSettingsStore } from "@/stores/settingsStore";
+import { useGroupStore } from "@/stores/groupStore";
+import {
+  canCreateTask,
+  canDeleteTask,
+  canEditTaskField,
+  canMoveTask,
+} from "@/lib/permissions";
 import {
   Dialog,
   DialogContent,
@@ -23,16 +32,31 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
+import { Textarea } from "@/components/ui/textarea";
 import {
   emptyTaskValues,
   TaskFormFields,
   valuesFromTask,
+  type TaskFieldLocks,
   type TaskFormValues,
 } from "@/components/TaskFormFields";
-import { formatRelativeTime } from "@/lib/utils";
-import { useI18n } from "@/i18n";
+import { cn, formatRelativeTime } from "@/lib/utils";
+import { formatRelativeTimeLocalized, useI18n } from "@/i18n";
 import { DeadlineBadge } from "@/components/DeadlineBadge";
 import { PriorityBadge } from "@/components/PriorityBadge";
+import { Avatar } from "@/components/Avatar";
+
+function useCloudContext() {
+  const activeGroupId = useGroupStore((s) => s.activeGroupId);
+  const groups = useGroupStore((s) => s.groups);
+  const user = useGroupStore((s) => s.user);
+  const isCloud = activeGroupId !== PERSONAL_GROUP_ID;
+  const group = isCloud ? groups.find((g) => g.id === activeGroupId) ?? null : null;
+  const myRole = group ? group.role : null;
+  const requireDoneApproval = Boolean(group?.requireDoneApproval);
+  const members = group?.members ?? [];
+  return { isCloud, group, myRole, user, requireDoneApproval, members };
+}
 
 /** New task creation modal */
 export function NewTaskDialog() {
@@ -41,6 +65,7 @@ export function NewTaskDialog() {
   const defaultColumn = useSettingsStore((s) => s.ui.newTaskColumn);
   const defaultPriority = useSettingsStore((s) => s.settings.defaultPriority);
   const closeNewTask = useSettingsStore((s) => s.closeNewTask);
+  const { isCloud, myRole, user, members, requireDoneApproval } = useCloudContext();
 
   const [values, setValues] = useState<TaskFormValues>(() =>
     emptyTaskValues(defaultColumn ?? "todo", defaultPriority),
@@ -50,15 +75,25 @@ export function NewTaskDialog() {
 
   useEffect(() => {
     if (open) {
+      if (isCloud && !canCreateTask(myRole)) {
+        toast.error(t("perm.noCreate"));
+        closeNewTask();
+        return;
+      }
       setValues(emptyTaskValues(defaultColumn ?? "todo", defaultPriority));
       setSubmitting(false);
       const timer = setTimeout(() => titleRef.current?.focus(), 50);
       return () => clearTimeout(timer);
     }
-  }, [open, defaultColumn, defaultPriority]);
+  }, [open, defaultColumn, defaultPriority, isCloud, myRole, closeNewTask, t]);
 
   const handleSubmit = async () => {
     if (!values.title.trim() || submitting) return;
+    if (isCloud && !canCreateTask(myRole)) {
+      toast.error(t("perm.noCreate"));
+      closeNewTask();
+      return;
+    }
     setSubmitting(true);
     try {
       await useTaskStore.getState().createTask(values);
@@ -68,6 +103,14 @@ export function NewTaskDialog() {
       setSubmitting(false);
     }
   };
+
+  const locks: TaskFieldLocks | undefined =
+    isCloud && myRole === "staff"
+      ? {
+          allowedAssigneeIds: [null, ...(user ? [user.id] : [])],
+          allowedStatusIds: requireDoneApproval ? ["todo", "in_progress"] : undefined,
+        }
+      : undefined;
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && closeNewTask()}>
@@ -88,19 +131,168 @@ export function NewTaskDialog() {
             onChange={(patch) => setValues((v) => ({ ...v, ...patch }))}
             titleInputRef={titleRef}
             onSubmit={() => void handleSubmit()}
+            locks={locks}
+            isCloud={isCloud}
+            members={members}
           />
 
           <DialogFooter className="mt-6">
             <Button type="button" variant="outline" onClick={closeNewTask}>
               {t("common.cancel")}
             </Button>
-            <Button type="submit" disabled={!values.title.trim() || submitting}>
+            <Button
+              type="submit"
+              disabled={!values.title.trim() || submitting}
+              data-testid="create-task-submit"
+            >
               {submitting ? t("dialogs.creating") : t("dialogs.createTask")}
             </Button>
           </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** Progress comments thread for a task — works on both Cloud and Personal boards. */
+export function TaskCommentsSection({ taskId }: { taskId: string }) {
+  const { t, lang } = useI18n();
+  const task = useTaskStore((s) => s.tasks.find((t) => t.id === taskId) ?? null);
+  const { user, myRole } = useCloudContext();
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+  const bottomRef = useRef<HTMLDivElement>(null);
+  const prevCountRef = useRef(0);
+
+  const comments = task?.comments || [];
+
+  useEffect(() => {
+    prevCountRef.current = comments.length;
+    setDraft("");
+  }, [taskId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (comments.length > prevCountRef.current) {
+      bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+    prevCountRef.current = comments.length;
+  }, [comments.length]);
+
+  const submitComment = async () => {
+    const clean = draft.trim();
+    if (!clean || sending) return;
+    if (clean.length > 1000) {
+      toast.error(t("dialogs.commentTooLong"));
+      return;
+    }
+    setSending(true);
+    const ok = await useTaskStore.getState().addComment(taskId, clean);
+    setSending(false);
+    if (ok) setDraft("");
+  };
+
+  const canDeleteComment = (c: TaskComment) => {
+    if (myRole === "owner" || myRole === "lead") return true;
+    if (!myRole) return c.userId === user?.id || c.userId === "local";
+    return Boolean(user && c.userId === user.id);
+  };
+
+  const locale = lang === "id" ? "id-ID" : "en-US";
+
+  return (
+    <div className="space-y-3" data-testid="task-comments-section" data-tour="task-comments">
+      <div className="flex items-center justify-between">
+        <p className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+          <MessageSquare className="h-3.5 w-3.5 text-blue-500" />
+          {t("dialogs.commentsTitle")}
+        </p>
+        <span className="text-[11px] text-muted-foreground">
+          {t("dialogs.commentsCount", { n: comments.length })}
+        </span>
+      </div>
+
+      <div className="max-h-52 space-y-2 overflow-y-auto pr-1 kanban-scroll">
+        {comments.length === 0 ? (
+          <p className="rounded-lg border border-dashed border-border bg-muted/25 px-3 py-3 text-center text-[11px] text-muted-foreground">
+            {t("dialogs.commentsEmpty")}
+          </p>
+        ) : (
+          comments.map((c) => (
+            <div
+              key={c.id}
+              className="flex items-start gap-2.5 rounded-lg border border-border/60 bg-muted/25 px-2.5 py-2"
+              data-testid="task-comment-item"
+              data-comment-id={c.id}
+            >
+              <Avatar name={c.userName} picture={c.userPicture} size={24} />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate text-xs font-medium text-foreground">{c.userName}</span>
+                  <span className="shrink-0 text-[10px] text-muted-foreground" title={c.createdAt}>
+                    {new Date(c.createdAt).toLocaleString(locale, {
+                      day: "numeric",
+                      month: "short",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
+                  </span>
+                </div>
+                <p className="mt-0.5 whitespace-pre-wrap break-words text-xs leading-relaxed text-foreground/90 [overflow-wrap:anywhere]">
+                  {c.text}
+                </p>
+              </div>
+              {canDeleteComment(c) && (
+                <button
+                  type="button"
+                  onClick={() => void useTaskStore.getState().deleteComment(taskId, c.id)}
+                  aria-label={t("dialogs.commentDelete")}
+                  title={t("dialogs.commentDelete")}
+                  className="shrink-0 rounded p-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive cursor-pointer"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              )}
+            </div>
+          ))
+        )}
+        <div ref={bottomRef} />
+      </div>
+
+      <div className="space-y-1.5">
+        <Textarea
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              void submitComment();
+            }
+          }}
+          placeholder={t("dialogs.commentPlaceholder")}
+          rows={2}
+          maxLength={1000}
+          aria-label={t("dialogs.commentsTitle")}
+          data-testid="task-comment-input"
+          className="min-h-[58px] text-xs"
+        />
+        <div className="flex items-center justify-between">
+          <span className="text-[10px] text-muted-foreground">
+            {draft.length > 0 ? `${draft.length}/1000` : ""}
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            className="h-7 text-xs"
+            disabled={!draft.trim() || sending}
+            onClick={() => void submitComment()}
+            data-testid="task-comment-send"
+          >
+            <Send className="h-3 w-3" />
+            {sending ? t("dialogs.commentSending") : t("dialogs.commentSend")}
+          </Button>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -111,6 +303,7 @@ export function TaskDetailDialog() {
   const closeEditTask = useSettingsStore((s) => s.closeEditTask);
   const openDeleteTask = useSettingsStore((s) => s.openDeleteTask);
   const tasks = useTaskStore((s) => s.tasks);
+  const { isCloud, myRole, user, requireDoneApproval, members } = useCloudContext();
 
   const task = tasks.find((t) => t.id === editingTaskId) ?? null;
   const [values, setValues] = useState<TaskFormValues>(emptyTaskValues());
@@ -132,17 +325,66 @@ export function TaskDetailDialog() {
     );
   }
 
+  const editable = (field: "title" | "description" | "priority" | "deadline" | "assignee" | "delete") =>
+    !isCloud || canEditTaskField(myRole, user?.id, task, field, requireDoneApproval);
+
+  const allowedStatusIds = (["todo", "in_progress", "done"] as ColumnId[]).filter(
+    (s) =>
+      s === task.status ||
+      (!isCloud ? true : canMoveTask(myRole, user?.id, task, s, requireDoneApproval)),
+  );
+  const canChangeStatus = !isCloud || allowedStatusIds.some((s) => s !== task.status);
+
+  const locks: TaskFieldLocks = {
+    title: !editable("title"),
+    description: !editable("description"),
+    priority: !editable("priority"),
+    deadline: !editable("deadline"),
+    assignee: !editable("assignee"),
+    status: !canChangeStatus,
+    allowedStatusIds: allowedStatusIds.includes(values.status)
+      ? allowedStatusIds
+      : [...allowedStatusIds, values.status],
+  };
+
+  const canModifyAnyField =
+    editable("title") || editable("description") || canChangeStatus || editable("priority") || editable("deadline") || editable("assignee");
+
+  const buildCleanPatch = () => {
+    const patch: Record<string, unknown> = {};
+    if (editable("title") && values.title.trim() && values.title.trim() !== task.title) patch.title = values.title.trim();
+    if (editable("description") && values.description !== task.description) patch.description = values.description;
+    if (editable("priority") && values.priority !== task.priority) patch.priority = values.priority;
+    if (editable("deadline") && values.deadline !== task.deadline) patch.deadline = values.deadline;
+    if (
+      editable("assignee") &&
+      (values.assigneeId || null) !== (task.assigneeId || null)
+    ) {
+      patch.assigneeId = values.assigneeId || null;
+    }
+    if (
+      values.status !== task.status &&
+      (!isCloud || canMoveTask(myRole, user?.id, task, values.status, requireDoneApproval))
+    ) {
+      patch.status = values.status;
+    }
+    return patch;
+  };
+
   const handleSave = async (closeAfter = true) => {
-    if (!values.title.trim() || saving) return;
+    if (saving) return;
+    if (values.status !== task.status && !canMoveTask(myRole, user?.id, task, values.status, requireDoneApproval)) {
+      toast.error(t("perm.permDoneApproval"));
+      return;
+    }
+    const patch = buildCleanPatch();
+    if (Object.keys(patch).length === 0) {
+      if (closeAfter) closeEditTask();
+      return;
+    }
     setSaving(true);
     try {
-      await useTaskStore.getState().updateTask(task.id, {
-        title: values.title,
-        description: values.description,
-        status: values.status,
-        priority: values.priority,
-        deadline: values.deadline,
-      });
+      await useTaskStore.getState().updateTask(task.id, patch);
       setDirty(false);
       toast.success(t("dialogs.changesSaved"));
       if (closeAfter) closeEditTask();
@@ -153,19 +395,8 @@ export function TaskDetailDialog() {
 
   const handleOpenChange = (open: boolean) => {
     if (!open) {
-      if (dirty) {
-        if (values.title.trim()) {
-          void useTaskStore.getState().updateTask(task.id, {
-            title: values.title,
-            description: values.description,
-            status: values.status,
-            priority: values.priority,
-            deadline: values.deadline,
-          });
-          toast.success(t("dialogs.changesSaved"));
-        } else {
-          toast.error(t("dialogs.emptyTitleDiscarded"));
-        }
+      if (dirty && canModifyAnyField) {
+        void handleSave(false);
       }
       closeEditTask();
     }
@@ -173,11 +404,17 @@ export function TaskDetailDialog() {
 
   return (
     <Dialog open={Boolean(editingTaskId)} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-w-lg max-h-[92vh] overflow-y-auto kanban-scroll">
         <DialogHeader>
-          <div className="flex items-center gap-2 pr-6">
+          <div className="flex flex-wrap items-center gap-2 pr-6">
             <PriorityBadge priority={task.priority} />
             <DeadlineBadge deadline={values.deadline} status={values.status} />
+            {task.assigneeName && (
+              <span className="inline-flex items-center gap-1 rounded-md bg-accent px-1.5 py-0.5 text-[11px] font-medium text-foreground">
+                <Avatar name={task.assigneeName} picture={task.assigneePicture || undefined} size={16} />
+                {task.assigneeName}
+              </span>
+            )}
           </div>
           <DialogTitle className="sr-only">{t("dialogs.detailTitle")}</DialogTitle>
           <DialogDescription className="sr-only">{t("dialogs.detailDesc")}</DialogDescription>
@@ -196,7 +433,20 @@ export function TaskDetailDialog() {
               setDirty(true);
             }}
             onSubmit={() => void handleSave(true)}
+            locks={locks}
+            isCloud={isCloud}
+            members={members}
           />
+
+          {!canModifyAnyField && isCloud && (
+            <p className="mt-3 rounded-md bg-muted/50 px-2.5 py-1.5 text-[11px] text-muted-foreground">
+              {t("dialogs.readOnlyHint")}
+            </p>
+          )}
+
+          <Separator className="my-4" />
+
+          <TaskCommentsSection taskId={task.id} />
 
           <Separator className="my-4" />
 
@@ -206,37 +456,43 @@ export function TaskDetailDialog() {
                 <Clock className="h-3 w-3" /> {t("dialogs.createdAgo", { time: formatRelativeTime(task.createdAt) })}
               </span>
               <span className="inline-flex items-center gap-1" title={task.updatedAt}>
-                <History className="h-3 w-3" /> {t("dialogs.updatedAgo", { time: formatRelativeTime(task.updatedAt) })}
+                <History className="h-3 w-3" /> {t("dialogs.updatedAgo", { time: formatRelativeTimeLocalized(task.updatedAt) })}
               </span>
             </div>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-              onClick={() => {
-                closeEditTask();
-                openDeleteTask(task.id);
-              }}
-            >
-              <Trash2 className="h-3.5 w-3.5" /> {t("common.delete")}
-            </Button>
+            {editable("delete") && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                data-testid="detail-delete-task"
+                onClick={() => {
+                  closeEditTask();
+                  openDeleteTask(task.id);
+                }}
+              >
+                <Trash2 className="h-3.5 w-3.5" /> {t("common.delete")}
+              </Button>
+            )}
           </div>
 
           <DialogFooter className="mt-4">
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)}>
               {t("common.close")}
             </Button>
-            <Button
-              type="submit"
-              disabled={!values.title.trim() || saving}
-              onClick={(e) => {
-                e.preventDefault();
-                void handleSave(true);
-              }}
-            >
-              {saving ? t("common.saving") : t("dialogs.saveChanges")}
-            </Button>
+            {canModifyAnyField && (
+              <Button
+                type="submit"
+                disabled={saving}
+                data-testid="detail-save-task"
+                onClick={(e) => {
+                  e.preventDefault();
+                  void handleSave(true);
+                }}
+              >
+                {saving ? t("common.saving") : t("dialogs.saveChanges")}
+              </Button>
+            )}
           </DialogFooter>
         </form>
       </DialogContent>
@@ -250,10 +506,16 @@ export function DeleteTaskDialog() {
   const deletingTaskId = useSettingsStore((s) => s.ui.deletingTaskId);
   const closeDeleteTask = useSettingsStore((s) => s.closeDeleteTask);
   const tasks = useTaskStore((s) => s.tasks);
+  const { isCloud, myRole } = useCloudContext();
   const task = tasks.find((t) => t.id === deletingTaskId) ?? null;
 
   const confirmDelete = async () => {
     if (!task) {
+      closeDeleteTask();
+      return;
+    }
+    if (isCloud && !canDeleteTask(myRole)) {
+      toast.error(t("perm.noDelete"));
       closeDeleteTask();
       return;
     }
@@ -290,7 +552,8 @@ export function DeleteTaskDialog() {
               e.preventDefault();
               void confirmDelete();
             }}
-            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            className={cn("bg-destructive text-destructive-foreground hover:bg-destructive/90")}
+            data-testid="confirm-delete-task"
           >
             {t("dialogs.deleteTaskConfirm")}
           </AlertDialogAction>

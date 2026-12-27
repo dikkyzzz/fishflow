@@ -16,6 +16,7 @@ import type { Language, ShortcutPreset, ThemeMode } from "@/types";
 import { useSettingsStore } from "@/stores/settingsStore";
 import { useTaskStore } from "@/stores/taskStore";
 import { useGroupStore } from "@/stores/groupStore";
+import { useTourStore } from "@/stores/tourStore";
 import { isTauriRuntime } from "@/db/client";
 import {
   Dialog,
@@ -199,6 +200,23 @@ export function SettingsDialog() {
                     onCheckedChange={(v) => void updateSettings({ compactMode: v })}
                     aria-label="Compact cards"
                   />
+                </SettingRow>
+                <SettingRow
+                  title={t("settings.interactiveGuide")}
+                  description={t("settings.interactiveGuideDesc")}
+                >
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    data-testid="settings-start-tour"
+                    onClick={() => {
+                      closeSettings();
+                      useTourStore.getState().start(user?.id || "local");
+                    }}
+                  >
+                    {t("settings.startGuide")}
+                  </Button>
                 </SettingRow>
               </div>
             </div>
