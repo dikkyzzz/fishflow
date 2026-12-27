@@ -110,7 +110,12 @@ def main() -> int:
         health: dict = {}
         while time.time() < deadline:
             try:
-                with BYPASS_PROXY.open(args.health_url, timeout=10) as resp:
+                # Cloudflare bot rules reject the default Python-urllib UA with 403.
+                req = urllib.request.Request(
+                    args.health_url,
+                    headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) FishFlow/deploy", "Accept": "application/json"},
+                )
+                with BYPASS_PROXY.open(req, timeout=10) as resp:
                     health = json.loads(resp.read().decode("utf-8"))
                 if str(health.get("version", "")) == args.expected_version:
                     break
