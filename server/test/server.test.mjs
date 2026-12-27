@@ -336,14 +336,49 @@ test("Groups, invite codes, realtime board ops, chat, activity logs, and roles w
     wsSinta.received = [];
     wsBudi.received = [];
     wsBudi.send(
-      JSON.stringify({ type: "chat-send", groupId: group.id, text: "Wireframe sudah saya mulai ya!" }),
+      JSON.stringify({ type: "chat-send", groupId: group.id, text: "Wireframe sudah saya mulai ya!", userRole: "owner", role: "owner" }),
     );
     const chatReceived = await wsSinta.waitFor((m) => m.type === "chat-message");
     assert.equal(chatReceived.message.userName, "Budi Santoso");
     assert.equal(chatReceived.message.text, "Wireframe sudah saya mulai ya!");
+    assert.equal(chatReceived.message.userRole, "staff", "Server must stamp sender's true role and ignore spoofed userRole");
 
     const history = await api("GET", `/groups/${group.id}/messages`, sintaToken);
     assert.equal(history.body.messages.length, 1);
+    assert.equal(history.body.messages[0].userRole, "staff");
+
+    // Invite preview endpoint: validates code without joining and returns role if joining
+    const previewToken = (
+      await api("POST", "/auth/google", null, { idToken: signGoogleToken({ sub: "preview-user", email: "preview@gmail.com", name: "Pengintip" }) })
+    ).body.token;
+    const previewRes = await api("POST", "/groups/invite-preview", previewToken, { code: group.code });
+    assert.equal(previewRes.status, 200);
+    assert.equal(previewRes.body.preview.name, group.name);
+    assert.equal(previewRes.body.preview.roleIfJoining, "staff");
+    assert.equal(previewRes.body.alreadyMember, false);
+    const previewViewer = await api("POST", "/groups/invite-preview", previewToken, { code: group.viewerCode });
+    assert.equal(previewViewer.status, 200);
+    assert.equal(previewViewer.body.preview.roleIfJoining, "viewer");
+    assert.equal((await api("POST", "/groups/invite-preview", previewToken, { code: "ZZZZ99" })).status, 404);
+    // Preview must NOT have added preview-user as a member
+    assert.equal((await api("GET", `/groups/${group.id}`, previewToken)).status, 403);
+
+    // Promote Budi to lead, then Budi's next chat message carries the new role "lead"
+    const budiMemberPre = (await api("GET", `/groups/${group.id}`, sintaToken)).body.group.members.find((m) => m.name === "Budi Santoso");
+    assert.equal((await api("POST", `/groups/${group.id}/members/${budiMemberPre.id}/role`, sintaToken, { role: "lead" })).status, 200);
+    wsSinta.received = [];
+    wsBudi.send(JSON.stringify({ type: "chat-send", groupId: group.id, text: "Sekarang saya Ketua Tim" }));
+    const leadMsg = await wsSinta.waitFor((m) => m.type === "chat-message" && m.message.text === "Sekarang saya Ketua Tim");
+    assert.equal(leadMsg.message.userRole, "lead", "Promoted member's next chat message reflects their new role");
+    const historyAfterPromote = await api("GET", `/groups/${group.id}/messages`, sintaToken);
+    const firstMsg = historyAfterPromote.body.messages.find((m) => m.text === "Wireframe sudah saya mulai ya!");
+    assert.ok(firstMsg && (firstMsg.userRole === "staff" || firstMsg.userRole === "lead"));
+
+    // Owner sends chat -> userRole "owner"
+    wsBudi.received = [];
+    wsSinta.send(JSON.stringify({ type: "chat-send", groupId: group.id, text: "Siap, lanjutkan!" }));
+    const ownerMsg = await wsBudi.waitFor((m) => m.type === "chat-message" && m.message.text === "Siap, lanjutkan!");
+    assert.equal(ownerMsg.message.userRole, "owner");
 
     // Permissions: editor cannot kick or delete group or regenerate code
     const latestGroup = (await api("GET", `/groups/${group.id}`, sintaToken)).body.group;
@@ -517,19 +552,87 @@ test("Full role matrix enforced on server (HTTP + WS): PIC, comments, viewer, ki
   });
   assert.equal(badAssign.status, 403);
 
-  // Staff A (PIC) can move own task between non-done columns
+  // Staff A CANNOT move a task that already has a PIC (even their own PIC task) — comment-only
   assert.equal(
     (await api("POST", `/groups/${groupId}/ops`, staffA.token, {
       op: "task.move",
       payload: { id: "pic-task-1", status: "in_progress", position: "a0" },
     })).status,
-    200,
+    403,
   );
-  // Staff A can update description on own task
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/ops`, staffA.token, {
+      op: "task.update",
+      payload: { id: "pic-task-1", patch: { status: "in_progress" } },
+    })).status,
+    403,
+  );
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/ops`, staffA.token, {
+      op: "tasks.batchMove",
+      payload: { updates: [{ id: "pic-task-1", status: "in_progress", position: "a0" }], main: { id: "pic-task-1" } },
+    })).status,
+    403,
+  );
+  // Staff A CANNOT edit description on assigned tasks either (comment-only)
   assert.equal(
     (await api("POST", `/groups/${groupId}/ops`, staffA.token, {
       op: "task.update",
       payload: { id: "pic-task-1", patch: { description: "Sedang disusun 70%" } },
+    })).status,
+    403,
+  );
+  // Staff A CAN still comment on an assigned task
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/ops`, staffA.token, {
+      op: "comment.add",
+      payload: { taskId: "pic-task-1", comment: { text: "Update progres dari PIC lewat komentar" } },
+    })).status,
+    200,
+  );
+
+  // Unassigned task: staff CAN move it and edit its description
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/ops`, staffA.token, {
+      op: "task.create",
+      payload: { task: makeTaskPayload("unassigned-task", { title: "Tugas Lepas", assigneeId: null }) },
+    })).status,
+    200,
+  );
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/ops`, staffA.token, {
+      op: "task.move",
+      payload: { id: "unassigned-task", status: "in_progress", position: "a0" },
+    })).status,
+    200,
+  );
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/ops`, staffA.token, {
+      op: "task.update",
+      payload: { id: "unassigned-task", patch: { description: "Catatan tugas lepas" } },
+    })).status,
+    200,
+  );
+  // Once lead assigns a PIC to that task, staff can no longer move it
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/ops`, lead.token, {
+      op: "task.update",
+      payload: { id: "unassigned-task", patch: { assigneeId: staffA.user.id } },
+    })).status,
+    200,
+  );
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/ops`, staffA.token, {
+      op: "task.move",
+      payload: { id: "unassigned-task", status: "todo", position: "a0" },
+    })).status,
+    403,
+  );
+  // Clear PIC again so the task becomes unassigned
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/ops`, lead.token, {
+      op: "task.update",
+      payload: { id: "unassigned-task", patch: { assigneeId: null } },
     })).status,
     200,
   );
@@ -546,14 +649,23 @@ test("Full role matrix enforced on server (HTTP + WS): PIC, comments, viewer, ki
     assert.equal(res.status, 403, `Staff metadata patch ${JSON.stringify(patch)} must be rejected`);
   }
   // Unchanged fields in a full-form patch are allowed (value-diff comparison, not key presence)
+  // Note: description on assigned tasks must be unchanged for staff too.
   const unchangedMeta = await api("POST", `/groups/${groupId}/ops`, staffA.token, {
     op: "task.update",
     payload: {
       id: "pic-task-1",
-      patch: { title: "Laporan Bulanan", priority: "high", deadline: "2026-12-31T17:00", description: "Progress 90%" },
+      patch: { title: "Laporan Bulanan", priority: "high", deadline: "2026-12-31T17:00", description: "" },
     },
   });
   assert.equal(unchangedMeta.status, 200);
+  // Staff CANNOT change position of an assigned PIC card via task.update
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/ops`, staffA.token, {
+      op: "task.update",
+      payload: { id: "pic-task-1", patch: { position: "a9" } },
+    })).status,
+    403,
+  );
   // Staff A CANNOT delete task
   assert.equal(
     (await api("POST", `/groups/${groupId}/ops`, staffA.token, { op: "task.delete", payload: { id: "pic-task-1" } })).status,
@@ -603,7 +715,7 @@ test("Full role matrix enforced on server (HTTP + WS): PIC, comments, viewer, ki
     200,
   );
 
-  // Done approval gate: lead enables it -> staff moving to done rejected; lead moves to done OK
+  // Done approval gate on UNASSIGNED tasks: lead enables it -> staff cannot move unassigned to done; lead can
   assert.equal(
     (await api("POST", `/groups/${groupId}/settings`, lead.token, { requireDoneApproval: true })).status,
     200,
@@ -611,9 +723,16 @@ test("Full role matrix enforced on server (HTTP + WS): PIC, comments, viewer, ki
   assert.equal(
     (await api("POST", `/groups/${groupId}/ops`, staffA.token, {
       op: "task.move",
-      payload: { id: "pic-task-1", status: "done", position: "a1" },
+      payload: { id: "unassigned-task", status: "done", position: "a1" },
     })).status,
     403,
+  );
+  assert.equal(
+    (await api("POST", `/groups/${groupId}/ops`, staffA.token, {
+      op: "task.move",
+      payload: { id: "unassigned-task", status: "in_progress", position: "a1" },
+    })).status,
+    200,
   );
   assert.equal(
     (await api("POST", `/groups/${groupId}/ops`, lead.token, {

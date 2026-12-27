@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Clock, History, MessageSquare, Send, Trash2, X } from "lucide-react";
-import type { ColumnId, TaskComment } from "@/types";
+import type { ColumnId, GroupRole, TaskComment } from "@/types";
 import { PERSONAL_GROUP_ID } from "@/types";
 import { useTaskStore } from "@/stores/taskStore";
 import { useSettingsStore } from "@/stores/settingsStore";
@@ -11,6 +11,7 @@ import {
   canDeleteTask,
   canEditTaskField,
   canMoveTask,
+  canStaffMoveHere,
 } from "@/lib/permissions";
 import {
   Dialog,
@@ -52,7 +53,9 @@ function useCloudContext() {
   const user = useGroupStore((s) => s.user);
   const isCloud = activeGroupId !== PERSONAL_GROUP_ID;
   const group = isCloud ? groups.find((g) => g.id === activeGroupId) ?? null : null;
-  const myRole = group ? group.role : null;
+  const myRole: GroupRole | null = group
+    ? ((group.members.find((m) => m.id === user?.id)?.role as GroupRole | undefined) ?? group.role ?? null)
+    : null;
   const requireDoneApproval = Boolean(group?.requireDoneApproval);
   const members = group?.members ?? [];
   return { isCloud, group, myRole, user, requireDoneApproval, members };
@@ -349,6 +352,7 @@ export function TaskDetailDialog() {
 
   const canModifyAnyField =
     editable("title") || editable("description") || canChangeStatus || editable("priority") || editable("deadline") || editable("assignee");
+  const staffCommentOnlyOnAssigned = isCloud && myRole === "staff" && Boolean(task.assigneeId);
 
   const buildCleanPatch = () => {
     const patch: Record<string, unknown> = {};
@@ -374,7 +378,8 @@ export function TaskDetailDialog() {
   const handleSave = async (closeAfter = true) => {
     if (saving) return;
     if (values.status !== task.status && !canMoveTask(myRole, user?.id, task, values.status, requireDoneApproval)) {
-      toast.error(t("perm.permDoneApproval"));
+      const reason = canStaffMoveHere(myRole, user?.id, task, values.status, requireDoneApproval).reasonKey;
+      toast.error(t(`perm.${reason ?? "permStaffPicOnly"}`));
       return;
     }
     const patch = buildCleanPatch();
@@ -439,8 +444,16 @@ export function TaskDetailDialog() {
           />
 
           {!canModifyAnyField && isCloud && (
-            <p className="mt-3 rounded-md bg-muted/50 px-2.5 py-1.5 text-[11px] text-muted-foreground">
-              {t("dialogs.readOnlyHint")}
+            <p
+              className={cn(
+                "mt-3 rounded-md border px-2.5 py-2 text-[11px] leading-relaxed",
+                staffCommentOnlyOnAssigned
+                  ? "border-[#009900]/30 bg-[#effbf0] text-[#006b00] dark:border-[#22c55e]/30 dark:bg-[#009900]/12 dark:text-[#86efac]"
+                  : "border-border bg-muted/50 text-muted-foreground",
+              )}
+              data-testid="detail-readonly-hint"
+            >
+              {staffCommentOnlyOnAssigned ? t("dialogs.commentOnlyStaffHint") : t("dialogs.readOnlyHint")}
             </p>
           )}
 

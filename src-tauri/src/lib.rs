@@ -1,4 +1,5 @@
 mod auth;
+mod deep_link;
 mod state;
 mod tray;
 mod window;
@@ -34,8 +35,10 @@ pub fn run() {
 
     // In multi-instance mode (explicitly enabled for parallel users on one PC or tests), skip single-instance lock.
     if data_dir_override.is_none() {
-        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             window::show_main_window(app);
+            let urls = deep_link::extract_deep_links_from_args(&args);
+            deep_link::dispatch_urls(app, urls);
         }));
     }
 
@@ -53,9 +56,11 @@ pub fn run() {
                 .build(),
         )
         .manage::<SharedDesktopState>(std::sync::Mutex::new(DesktopState::default()))
+        .manage::<deep_link::PendingDeepLinks>(deep_link::PendingDeepLinks::default())
         .invoke_handler(tauri::generate_handler![
             auth::start_google_oauth,
             auth::cancel_google_oauth,
+            deep_link::get_pending_deep_links,
             window::set_close_to_tray,
             window::set_always_on_top_command,
             window::hide_to_tray,
@@ -68,6 +73,17 @@ pub fn run() {
         })
         .setup(|app| {
             tray::setup_tray(app.handle())?;
+            // Register `fishflow://` URL protocol for current user (works for both NSIS install & portable exe)
+            deep_link::register_protocol();
+            // Capture cold-start deep link arguments (before frontend mounts, drained via get_pending_deep_links)
+            let startup_urls = deep_link::extract_deep_links_from_args(&std::env::args().collect::<Vec<_>>());
+            if let Some(pending) = app.try_state::<deep_link::PendingDeepLinks>() {
+                if let Ok(mut guard) = pending.0.lock() {
+                    for url in startup_urls {
+                        guard.push(url);
+                    }
+                }
+            }
             Ok(())
         })
         .on_window_event(|window, event| {

@@ -1,4 +1,4 @@
-import type { CloudGroup, Column, Task, UserProfile } from "@/types";
+import type { CloudGroup, Column, GroupRole, InvitePreview, Task, UserProfile } from "@/types";
 import { normalizeServerUrl } from "@/db/cloudAuth";
 
 export class CloudApiError extends Error {
@@ -149,10 +149,22 @@ export const cloudApi = {
         userId: string;
         userName: string;
         userPicture: string;
+        userRole?: GroupRole | null;
         text: string;
         createdAt: string;
       }>;
     }>(baseUrl, `/groups/${encodeURIComponent(groupId)}/messages?limit=200`, { token }),
+
+  invitePreview: (baseUrl: string, token: string, code: string) =>
+    request<{
+      preview: InvitePreview;
+      alreadyMember: boolean;
+      currentRole: GroupRole | null;
+    }>(baseUrl, "/groups/invite-preview", {
+      method: "POST",
+      token,
+      body: { code },
+    }),
 
   getLogs: (baseUrl: string, token: string, groupId: string) =>
     request<{

@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { formatRelativeTimeLocalized, useI18n } from "@/i18n";
 import { useViewport } from "@/lib/useViewport";
 import { Avatar } from "@/components/Avatar";
+import { RoleBadge } from "@/components/RoleBadge";
 import { Button } from "@/components/ui/button";
 
 export function CollaborationPanel() {
@@ -136,24 +137,29 @@ export function CollaborationPanel() {
                   )}
                   {messages.map((m) => {
                     const mine = m.userId === user?.id;
+                    const memberRole = activeCloudGroup?.members?.find((mb) => mb.id === m.userId)?.role;
+                    const senderRole = memberRole ?? m.userRole ?? null;
                     return (
                       <div
                         key={m.id}
                         data-message-id={m.id}
                         data-sender={m.userName}
+                        data-sender-role={senderRole ?? undefined}
                         className={cn("flex flex-col gap-1", mine ? "items-end" : "items-start")}
                       >
-                        <div className="flex items-center gap-1.5 text-[10.5px] text-muted-foreground px-0.5">
-                          <span className="font-medium text-foreground/80">{mine ? t("group.you") : m.userName}</span>
-                          <span>·</span>
-                          <span>{formatRelativeTimeLocalized(m.createdAt)}</span>
+                        <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] text-muted-foreground px-0.5 max-w-[96%]">
+                          <span className="font-semibold text-foreground/90 truncate max-w-[130px]">
+                            {mine ? t("group.you") : m.userName}
+                          </span>
+                          {senderRole && <RoleBadge role={senderRole} compact />}
+                          <span className="shrink-0 text-[10px]">{formatRelativeTimeLocalized(m.createdAt)}</span>
                         </div>
                         <div
                           className={cn(
-                            "max-w-[92%] rounded-xl px-2.5 py-1.5 text-xs leading-relaxed break-words [overflow-wrap:anywhere] whitespace-pre-wrap",
+                            "max-w-[92%] rounded-md border px-2.5 py-1.5 text-xs leading-relaxed break-words [overflow-wrap:anywhere] whitespace-pre-wrap",
                             mine
-                              ? "bg-primary text-primary-foreground rounded-br-sm"
-                              : "bg-muted text-foreground rounded-bl-sm border border-border/60",
+                              ? "border-[#0033cc]/40 border-l-[3px] border-l-[#0033cc] bg-[#f5f8ff] text-foreground dark:border-[#4d79ff]/40 dark:border-l-[#4d79ff] dark:bg-[#0033cc]/15"
+                              : "border-border border-l-[3px] border-l-[#009900] bg-white text-foreground dark:bg-card",
                           )}
                         >
                           {m.text}

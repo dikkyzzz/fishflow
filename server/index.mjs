@@ -838,7 +838,7 @@ export function createTaskFlowServer(options = {}) {
 
       // Public endpoints
       if (method === "GET" && pathname === "/health") {
-        return sendHttp(res, 200, { ok: true, service: "fishflow-cloud", version: "1.1.0", time: nowIso() });
+        return sendHttp(res, 200, { ok: true, service: "fishflow-cloud", version: "1.2.0", time: nowIso() });
       }
       if (method === "GET" && pathname === "/config") {
         return sendHttp(res, 200, {
@@ -911,8 +911,29 @@ export function createTaskFlowServer(options = {}) {
         return sendHttp(res, 401, { error: "Sesi tidak valid atau telah berakhir. Silakan login kembali." });
       }
 
-      if (pathname === "/groups/join" && method === "POST") {
+      if ((pathname === "/groups/join" || pathname === "/groups/invite-preview") && method === "POST") {
         if (!rateLimitHttp(req, res, "join", rateLimitConfig.join, user.id)) return;
+      }
+      if (pathname === "/groups/invite-preview" && method === "POST") {
+        const body = await readJsonBody(req);
+        const code = normalizeCode(body.code);
+        if (!code || code.length < 4) return sendHttp(res, 400, { error: "Kode undangan tidak valid" });
+        const row = db.prepare("SELECT * FROM groups WHERE code = ? OR viewer_code = ?").get(code, code);
+        if (!row) return sendHttp(res, 404, { error: "Kode undangan tidak ditemukan atau sudah diganti" });
+        const existingRole = getRole(row.id, user.id);
+        const isViewerCode = Boolean(row.viewer_code) && code === row.viewer_code;
+        const countRow = db.prepare("SELECT COUNT(*) AS c FROM members WHERE group_id = ?").get(row.id);
+        return sendHttp(res, 200, {
+          preview: {
+            groupId: row.id,
+            name: row.name,
+            memberCount: countRow?.c ?? 0,
+            roleIfJoining: existingRole || (isViewerCode ? "viewer" : "staff"),
+            kind: isViewerCode ? "viewer" : "main",
+          },
+          alreadyMember: Boolean(existingRole),
+          currentRole: existingRole || null,
+        });
       }
       if (pathname.startsWith("/groups") && method !== "GET" && method !== "OPTIONS") {
         if (!rateLimitHttp(req, res, "http-write", rateLimitConfig.httpWrite, user.id)) return;
@@ -1045,7 +1066,12 @@ export function createTaskFlowServer(options = {}) {
         if (method === "GET" && subPath === "messages") {
           const limit = Math.min(Number(url.searchParams.get("limit")) || 100, 300);
           const rows = db
-            .prepare("SELECT * FROM chat_messages WHERE group_id = ? ORDER BY created_at DESC LIMIT ?")
+            .prepare(
+              `SELECT cm.*, m.role AS current_role
+               FROM chat_messages cm
+               LEFT JOIN members m ON m.group_id = cm.group_id AND m.user_id = cm.user_id
+               WHERE cm.group_id = ? ORDER BY cm.created_at DESC LIMIT ?`,
+            )
             .all(groupId, limit)
             .reverse();
           return sendHttp(res, 200, {
@@ -1055,6 +1081,7 @@ export function createTaskFlowServer(options = {}) {
               userId: m.user_id,
               userName: m.user_name,
               userPicture: m.user_picture,
+              userRole: normalizeRole(m.user_role) || normalizeRole(m.current_role) || null,
               text: m.text,
               createdAt: m.created_at,
             })),
@@ -1413,14 +1440,15 @@ export function createTaskFlowServer(options = {}) {
               userId: user.id,
               userName: user.name,
               userPicture: user.picture || "",
+              userRole: normalizeRole(role) || "staff",
               text: clean,
               clientId: clientId || null,
               createdAt: nowIso(),
             };
             db.prepare(
-              `INSERT INTO chat_messages (id, group_id, user_id, user_name, user_picture, text, created_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?)`,
-            ).run(message.id, groupId, user.id, user.name, user.picture || "", clean, message.createdAt);
+              `INSERT INTO chat_messages (id, group_id, user_id, user_name, user_picture, text, created_at, user_role)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            ).run(message.id, groupId, user.id, user.name, user.picture || "", clean, message.createdAt, message.userRole);
             // Keep last 2000 messages per group bounded
             db.prepare(
               `DELETE FROM chat_messages WHERE group_id = ? AND id NOT IN (

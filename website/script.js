@@ -96,7 +96,7 @@
           {
             title: "Selesai",
             tasks: [
-              { id: "c6", title: "Rilis FishFlow v1.1.0 untuk Windows", prio: "high", due: "27 Des", pic: { name: "Saya", initials: "SY", cls: "" }, comments: 5 }
+              { id: "c6", title: "Rilis FishFlow v1.2.0 untuk Windows", prio: "high", due: "27 Des", pic: { name: "Saya", initials: "SY", cls: "" }, comments: 5 }
             ]
           }
         ]
@@ -177,8 +177,14 @@
           title.textContent = t.title;
           card.appendChild(title);
 
+          var prioLabels = { high: "Prioritas: Tinggi", med: "Prioritas: Sedang", low: "Prioritas: Rendah" };
+          var prioText = prioLabels[t.prio] || "Prioritas";
           var meta = document.createElement("div");
           meta.className = "spec-card-meta";
+          var prioEl = document.createElement("span");
+          prioEl.className = "spec-prio prio-" + t.prio;
+          prioEl.textContent = prioText;
+          meta.appendChild(prioEl);
           var due = document.createElement("span");
           due.className = "spec-due" + (t.urgent ? " urgent" : "");
           due.textContent = t.due;

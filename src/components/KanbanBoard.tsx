@@ -87,7 +87,9 @@ export function KanbanBoard({
   const user = useGroupStore((s) => s.user);
   const isCloud = activeGroupId !== PERSONAL_GROUP_ID;
   const activeGroup = isCloud ? groups.find((g) => g.id === activeGroupId) ?? null : null;
-  const myRole: GroupRole | null = activeGroup ? activeGroup.role : null;
+  const myRole: GroupRole | null = activeGroup
+    ? ((activeGroup.members.find((m) => m.id === user?.id)?.role as GroupRole | undefined) ?? activeGroup.role ?? null)
+    : null;
   const requireApproval = Boolean(activeGroup?.requireDoneApproval);
   const canEditColumns = !isCloud || canManageColumns(myRole);
   const canCreate = !isCloud || canCreateTask(myRole);
@@ -148,7 +150,11 @@ export function KanbanBoard({
           }
           if (!task) return { ok: true };
           if (canDragTask(role, s.user?.id, task)) return { ok: true };
-          return { ok: false, message: translate("perm.permStaffPicOnly") };
+          if (role === "viewer") return { ok: false, message: translate("perm.noCreate") };
+          return {
+            ok: false,
+            message: task.assigneeId ? translate("perm.permStaffCommentOnly") : translate("perm.permStaffPicOnly"),
+          };
         },
         authorizeTaskMove: (task, targetStatus) => {
           const s = useGroupStore.getState();
@@ -263,7 +269,13 @@ export function KanbanBoard({
     const original = useTaskStore.getState().tasks.find((t) => t.id === taskId);
     if (!original) return;
     if (isCloud && (!canCreate || !canStaffMoveHere(myRole, user?.id, original, original.status, requireApproval).ok)) {
-      toast.error(canCreate ? translate("perm.permStaffPicOnly") : translate("perm.noCreate"));
+      toast.error(
+        canCreate
+          ? original.assigneeId
+            ? translate("perm.permStaffCommentOnly")
+            : translate("perm.permStaffPicOnly")
+          : translate("perm.noCreate"),
+      );
       return;
     }
     try {

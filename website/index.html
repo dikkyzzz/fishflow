@@ -11,7 +11,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
   <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
   <link rel="preload" href="/assets/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/styles.css?v=2">
+  <link rel="stylesheet" href="/styles.css?v=3">
   <meta property="og:type" content="website">
   <meta property="og:locale" content="id_ID">
   <meta property="og:title" content="FishFlow — Papan Kanban Desktop untuk Windows">
@@ -29,7 +29,7 @@
     "applicationCategory": "BusinessApplication",
     "applicationSubCategory": "Kanban and Task Management",
     "description": "Aplikasi Kanban desktop untuk Windows dengan Papan Pribadi offline dan Grup Cloud berbasis 4 peran anggota.",
-    "softwareVersion": "1.1.0",
+    "softwareVersion": "1.2.0",
     "url": "https://realfish.biz.id/",
     "downloadUrl": "https://github.com/dikkyzzz/fishflow/releases/latest",
     "image": "https://realfish.biz.id/assets/icon-512.png",
@@ -47,9 +47,9 @@
   <div class="release-bar">
     <div class="wrap">
       <div>
-        <span class="tag-v">v1.1.0</span>
-        4 peran tim, PIC &amp; filter “Tugas Saya”, komentar progres, dan panduan interaktif.
-        <a href="https://github.com/dikkyzzz/fishflow/releases/tag/v1.1.0" rel="noopener">Catatan rilis</a>
+        <span class="tag-v">v1.2.0</span>
+        Link undangan 1-klik, tag peran di chat, aturan Staf “ada PIC = komentar saja”, label Prioritas &amp; list biru-hijau baru.
+        <a href="https://github.com/dikkyzzz/fishflow/releases/tag/v1.2.0" rel="noopener">Catatan rilis</a>
       </div>
       <div class="bar-meta">Windows 10 / 11 · x64 · Gratis</div>
     </div>
@@ -69,6 +69,7 @@
         <a class="nav-link" href="#mode">Dua Mode Papan</a>
         <a class="nav-link" href="#izin">Aturan Izin</a>
         <a class="nav-link" href="#fitur">Fitur</a>
+        <a class="nav-link" href="/join">Gabung Grup</a>
         <a class="nav-link" href="/tos">Syarat</a>
         <a class="nav-link" href="/policy">Privasi</a>
       </nav>
@@ -121,7 +122,7 @@
                 <polyline points="7 10 12 15 17 10"></polyline>
                 <line x1="12" y1="15" x2="12" y2="3"></line>
               </svg>
-              Unduh FishFlow v1.1.0
+              Unduh FishFlow v1.2.0
             </a>
             <a class="btn btn-outline" href="#izin">Lihat Aturan Izin</a>
           </div>
@@ -186,7 +187,7 @@
                 </div>
                 <div class="spec-col">
                   <div class="spec-col-head"><span>Selesai</span><span class="spec-col-count">1</span></div>
-                  <div class="spec-card prio-high"><div class="spec-card-title">Rilis FishFlow v1.1.0 untuk Windows</div><div class="spec-card-meta"><span class="spec-due">27 Des</span></div><div class="spec-card-foot"><span class="spec-pic"><span class="avatar-dot">SY</span>Saya</span></div></div>
+                  <div class="spec-card prio-high"><div class="spec-card-title">Rilis FishFlow v1.2.0 untuk Windows</div><div class="spec-card-meta"><span class="spec-due">27 Des</span></div><div class="spec-card-foot"><span class="spec-pic"><span class="avatar-dot">SY</span>Saya</span></div></div>
                 </div>
               </div>
             </div>
@@ -344,28 +345,28 @@
                 <th scope="row" class="col-cap">Membuat tugas baru<small>Atur PIC saat membuat</small></th>
                 <td class="col-owner"><span class="perm-state perm-yes">Ya</span><span class="perm-cell-note">Bisa atur PIC ke anggota mana pun</span></td>
                 <td class="col-lead"><span class="perm-state perm-yes">Ya</span><span class="perm-cell-note">Bisa atur PIC ke anggota mana pun</span></td>
-                <td class="col-staff"><span class="perm-state perm-part">Terbatas</span><span class="perm-cell-note">PIC hanya diri sendiri atau kosong. Jika persetujuan Selesai aktif, tidak bisa dibuat langsung di kolom Selesai.</span></td>
+                <td class="col-staff"><span class="perm-state perm-part">Terbatas</span><span class="perm-cell-note">PIC hanya diri sendiri atau kosong saat membuat. Setelah tugas punya PIC, kartu bersifat komentar-saja bagi Staf.</span></td>
                 <td class="col-viewer"><span class="perm-state perm-no">Tidak</span></td>
               </tr>
               <tr data-cat="task">
                 <th scope="row" class="col-cap">Mengubah judul, prioritas, dan tenggat<small>Metadata tugas yang sudah ada</small></th>
                 <td class="col-owner"><span class="perm-state perm-yes">Ya</span></td>
                 <td class="col-lead"><span class="perm-state perm-yes">Ya</span></td>
-                <td class="col-staff"><span class="perm-state perm-no">Tidak</span><span class="perm-cell-note">Usulan perubahan ditulis lewat catatan (jika diizinkan) atau komentar.</span></td>
+                <td class="col-staff"><span class="perm-state perm-no">Tidak</span><span class="perm-cell-note">Usulan perubahan ditulis lewat komentar (atau catatan deskripsi selama tugas belum ada PIC).</span></td>
                 <td class="col-viewer"><span class="perm-state perm-no">Tidak</span></td>
               </tr>
               <tr data-cat="task">
                 <th scope="row" class="col-cap">Mengubah catatan (<code>description</code>)</th>
                 <td class="col-owner"><span class="perm-state perm-yes">Ya</span></td>
                 <td class="col-lead"><span class="perm-state perm-yes">Ya</span></td>
-                <td class="col-staff"><span class="perm-state perm-part">Terbatas</span><span class="perm-cell-note">Boleh jika Staf menjadi PIC-nya, PIC belum diisi, atau tugas tersebut dibuat oleh Staf itu sendiri.</span></td>
+                <td class="col-staff"><span class="perm-state perm-part">Terbatas</span><span class="perm-cell-note">Hanya untuk tugas yang belum memiliki PIC. Tugas yang sudah punya PIC bersifat komentar-saja bagi Staf.</span></td>
                 <td class="col-viewer"><span class="perm-state perm-no">Tidak</span></td>
               </tr>
               <tr data-cat="task">
                 <th scope="row" class="col-cap">Menggeser kartu &amp; urutan dalam kolom<small>Drag &amp; drop maupun perubahan status</small></th>
                 <td class="col-owner"><span class="perm-state perm-yes">Ya</span><span class="perm-cell-note">Semua tugas ke semua kolom</span></td>
                 <td class="col-lead"><span class="perm-state perm-yes">Ya</span><span class="perm-cell-note">Semua tugas ke semua kolom</span></td>
-                <td class="col-staff"><span class="perm-state perm-part">Terbatas</span><span class="perm-cell-note">Hanya tugas yang PIC-nya diri sendiri atau belum ada PIC. Pindah Selesai tunduk pada aturan persetujuan.</span></td>
+                <td class="col-staff"><span class="perm-state perm-part">Terbatas</span><span class="perm-cell-note">Hanya tugas yang belum ada PIC-nya (termasuk urutan posisi). Tugas ber-PIC tidak bisa digeser Staf. Pindah ke Selesai tetap tunduk pada persetujuan.</span></td>
                 <td class="col-viewer"><span class="perm-state perm-no">Tidak</span></td>
               </tr>
               <tr data-cat="task">
@@ -399,7 +400,7 @@
                 <td class="col-viewer"><span class="perm-state perm-part">Milik sendiri</span><span class="perm-cell-note">Hanya komentar yang ditulisnya sendiri</span></td>
               </tr>
               <tr data-cat="comment">
-                <th scope="row" class="col-cap">Menggunakan chat grup &amp; melihat Log Aktivitas<small>Panel kolaborasi tim</small></th>
+                <th scope="row" class="col-cap">Menggunakan chat grup (dengan tag peran) &amp; melihat Log Aktivitas<small>Tag Pemilik / Ketua Tim / Staf / Pengamat di tiap pesan</small></th>
                 <td class="col-owner"><span class="perm-state perm-yes">Ya</span></td>
                 <td class="col-lead"><span class="perm-state perm-yes">Ya</span></td>
                 <td class="col-staff"><span class="perm-state perm-yes">Ya</span></td>
@@ -548,11 +549,11 @@
           <div class="ledger-row">
             <div class="ledger-idx">03</div>
             <div class="ledger-title">
-              <h3>Chat Grup &amp; Log Aktivitas</h3>
-              <span>Jejak perubahan yang jujur</span>
+              <h3>Chat Grup Bertag Peran &amp; Log Aktivitas</h3>
+              <span>Peran pengirim langsung terlihat</span>
             </div>
             <p class="ledger-body">
-              Panel kolaborasi memuat chat cepat untuk diskusi mendadak dan tab <strong>Log Aktivitas</strong> yang merekam siapa menambah, mengubah, atau memindahkan tugas. Ringkasan aktivitas disusun oleh server berdasarkan identitas akun yang terverifikasi.
+              Tiap pesan di chat grup menampilkan <strong>badge peran pengirim</strong> (Pemilik, Ketua Tim, Staf, atau Pengamat) lengkap dengan warna pembeda sehingga instruksi tim mudah dikenali sekilas. Tab <strong>Log Aktivitas</strong> mencatat siapa menambah, mengubah, atau memindahkan tugas — identitasnya selalu disusun server dari sesi terverifikasi.
             </p>
           </div>
           <div class="ledger-row">
@@ -568,6 +569,16 @@
           <div class="ledger-row">
             <div class="ledger-idx">05</div>
             <div class="ledger-title">
+              <h3>Link Undangan 1-Klik &amp; Label Prioritas</h3>
+              <span>Bagikan tautan, klik, langsung terisi</span>
+            </div>
+            <p class="ledger-body">
+              Pemilik dan Ketua Tim bisa menyalin <strong>tautan undangan web</strong> (<code>realfish.biz.id/join?code=...</code>) atau tautan aplikasi langsung (<code>fishflow://join/KODE</code>) dari menu Kelola Grup. Anggota yang membuka tautan itu masuk ke <strong>panel Gabung Grup dengan kode otomatis terisi</strong> — lengkap dengan pratinjau nama grup dan peran. Kartu tugas kini menampilkan label eksplisit <strong>Prioritas: ...</strong> dan aksen list biru-hijau yang tegas di atas base putih.
+            </p>
+          </div>
+          <div class="ledger-row">
+            <div class="ledger-idx">06</div>
+            <div class="ledger-title">
               <h3>Kontrol Jendela Desktop</h3>
               <span>Mendukung cara kerja multi-tasking</span>
             </div>
@@ -576,7 +587,7 @@
             </p>
           </div>
           <div class="ledger-row">
-            <div class="ledger-idx">06</div>
+            <div class="ledger-idx">07</div>
             <div class="ledger-title">
               <h3>Bahasa &amp; Tema</h3>
               <span>Bahasa Indonesia sebagai bawaan</span>
@@ -630,7 +641,7 @@
           </div>
 
           <div class="dl-specs">
-            <div><span>Versi rilis</span><strong class="mono">v1.1.0 (Latest)</strong></div>
+            <div><span>Versi rilis</span><strong class="mono">v1.2.0 (Latest)</strong></div>
             <div><span>Sistem operasi</span><strong>Windows 10 / 11 (x64)</strong></div>
             <div><span>Runtime</span><strong>WebView2 (bawaan Windows)</strong></div>
           </div>
@@ -641,10 +652,10 @@
             <div class="pkg-item is-featured">
               <div>
                 <div class="pkg-name">Installer (Disarankan)</div>
-                <div class="pkg-file">FishFlow_1.1.0_x64-setup.exe · 2,57 MB</div>
-                <div class="pkg-desc">Memasang shortcut Start Menu dan ikon aplikasi. Update aplikasi tidak menghapus tugas lama Anda.</div>
+                <div class="pkg-file">FishFlow_1.2.0_x64-setup.exe · 2,58 MB</div>
+                <div class="pkg-desc">Memasang shortcut Start Menu &amp; protokol <code>fishflow://</code> untuk link undangan. Update tidak menghapus tugas lama Anda.</div>
               </div>
-              <a class="btn btn-ocean" href="https://github.com/dikkyzzz/fishflow/releases/download/v1.1.0/FishFlow_1.1.0_x64-setup.exe">
+              <a class="btn btn-ocean" href="https://github.com/dikkyzzz/fishflow/releases/download/v1.2.0/FishFlow_1.2.0_x64-setup.exe">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
                   <polyline points="7 10 12 15 17 10"></polyline>
@@ -657,10 +668,10 @@
             <div class="pkg-item">
               <div>
                 <div class="pkg-name">Versi Portable</div>
-                <div class="pkg-file">fishflow-portable.exe · 5,88 MB</div>
+                <div class="pkg-file">fishflow-portable.exe · 5,90 MB</div>
                 <div class="pkg-desc">Langsung dijalankan dari folder mana pun tanpa proses instalasi.</div>
               </div>
-              <a class="btn btn-dark-outline" href="https://github.com/dikkyzzz/fishflow/releases/download/v1.1.0/fishflow-portable.exe">Unduh Portable</a>
+              <a class="btn btn-dark-outline" href="https://github.com/dikkyzzz/fishflow/releases/download/v1.2.0/fishflow-portable.exe">Unduh Portable</a>
             </div>
           </div>
 
@@ -713,11 +724,11 @@
       </div>
       <div class="footer-bottom">
         <span>© 2026 FishFlow · realfish.biz.id</span>
-        <span>v1.1.0 · Windows 10 &amp; 11</span>
+        <span>v1.2.0 · Windows 10 &amp; 11</span>
       </div>
     </div>
   </footer>
 
-  <script src="/script.js?v=2" defer></script>
+  <script src="/script.js?v=3" defer></script>
 </body>
 </html>

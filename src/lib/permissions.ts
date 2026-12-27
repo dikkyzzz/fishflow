@@ -70,15 +70,18 @@ export function canDragTask(
   userId: string | undefined,
   task: Task,
 ): boolean {
-  if (!role) return true; // Personal board
+  void userId;
+  if (role == null) return true; // Personal board
   if (role === "owner" || role === "lead") return true;
-  if (role === "staff") return canStaffTouchTask(userId, task);
+  // Staff may only move tasks that do NOT have a PIC yet. Assigned tasks are comment-only for staff.
+  if (role === "staff") return !task.assigneeId;
   return false;
 }
 
-export function canStaffTouchTask(userId: string | undefined, task: Task): boolean {
-  if (!userId) return false;
-  return !task.assigneeId || task.assigneeId === userId;
+/** Staff can edit `description` only on tasks without a PIC; tasks with a PIC are comment-only. */
+export function canStaffEditDescription(userId: string | undefined, task: Task): boolean {
+  void userId;
+  return !task.assigneeId;
 }
 
 export function canMoveTask(
@@ -88,12 +91,14 @@ export function canMoveTask(
   targetStatus: ColumnId,
   requireDoneApproval: boolean,
 ): boolean {
+  void userId;
   if (role == null) return true; // Personal board
   if (role === "viewer") return false;
   if (role === "owner" || role === "lead") return true;
   if (role === "staff") {
+    if (task.assigneeId) return false;
     if (targetStatus !== task.status && targetStatus === "done" && requireDoneApproval) return false;
-    return canStaffTouchTask(userId, task);
+    return true;
   }
   return false;
 }
@@ -128,29 +133,30 @@ export function canEditTaskField(
       return role === "owner" || role === "lead";
     case "description":
       if (role === "owner" || role === "lead") return true;
-      if (role === "staff") return canStaffTouchTask(userId, task) || task.createdById === userId;
+      if (role === "staff") return canStaffEditDescription(userId, task);
       return false;
     case "status":
       return canMoveTask(role, userId, task, task.status === "done" ? "todo" : "done", requireDoneApproval);
   }
 }
 
-/** Reason key shown in UI when staff is blocked from moving a task to Done */
+/** Reason key shown in UI when a user is blocked from moving a task. */
 export function canStaffMoveHere(
   role: GroupRole | null | undefined,
   userId: string | undefined,
   task: Task,
   targetStatus: ColumnId,
   requireDoneApproval: boolean,
-): { ok: boolean; reasonKey?: "permStaffPicOnly" | "permDoneApproval" } {
+): { ok: boolean; reasonKey?: "permStaffPicOnly" | "permStaffCommentOnly" | "permDoneApproval" } {
+  void userId;
   if (role == null) return { ok: true };
   if (role === "viewer") return { ok: false };
   if (role === "owner" || role === "lead") return { ok: true };
+  if (task.assigneeId) {
+    return { ok: false, reasonKey: "permStaffCommentOnly" };
+  }
   if (targetStatus !== task.status && targetStatus === "done" && requireDoneApproval) {
     return { ok: false, reasonKey: "permDoneApproval" };
-  }
-  if (!canStaffTouchTask(userId, task)) {
-    return { ok: false, reasonKey: "permStaffPicOnly" };
   }
   return { ok: true };
 }

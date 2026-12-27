@@ -12,7 +12,7 @@
 
 Ambil versi terbaru di halaman [**Releases**](https://github.com/dikkyzzz/fishflow/releases/latest):
 
-- **`FishFlow_1.1.0_x64-setup.exe`** — installer (disarankan).
+- **`FishFlow_1.2.0_x64-setup.exe`** — installer (disarankan).
 - **`fishflow-portable.exe`** — versi portable, langsung jalan tanpa install.
 
 Kalau muncul peringatan Windows SmartScreen, klik **More info → Run anyway** (installer ini belum memakai sertifikat code-signing berbayar).
@@ -34,16 +34,23 @@ Setelah berhasil login Google, aplikasi otomatis membuka **panduan singkat 8 lan
 2. Buat grup baru, lalu buka **Kelola Grup** untuk melihat dua jenis kode undangan:
    - **Kode Anggota (Staf)** — untuk anggota tim yang ikut mengerjakan tugas.
    - **Kode Pengamat (Hanya Lihat)** — untuk atasan atau klien yang hanya ingin memantau progres dan menulis komentar tanpa mengubah papan.
-3. Temanmu login Google, pilih **Gabung Grup**, lalu masukkan salah satu kode itu.
+3. Bagikan **tautan undangan** dari **Kelola Grup** (tombol *Salin Tautan Undangan* / *Salin Link Aplikasi*):
+   - Tautan web `https://realfish.biz.id/join?code=KODE` — dibuka di browser, lalu klik **Buka di FishFlow**.
+   - Tautan langsung `fishflow://join/KODE` — langsung membuka FishFlow.
+   - Aplikasi akan membuka **panel Gabung Grup dengan kode sudah terisi** plus pratinjau nama grup dan peran yang akan didapat. Cukup klik **Gabung** sekali. (Jika baru pertama kali memakai FishFlow, jalankan aplikasinya sekali agar protokol `fishflow://` terdaftar di Windows; pengguna installer terbaru sudah otomatis terdaftar.)
+   - Cara lama tetap bisa: login Google, pilih **Gabung Grup**, lalu ketik kodenya manual.
 
-Perubahan papan (tambah, ubah, geser kartu, komentar) tersinkron otomatis ke semua anggota yang sedang online. Ada juga **chat grup** dan tab **Log Aktivitas** yang mencatat siapa mengubah apa — nama pengambil aksi diambil dari akun Google yang sudah diverifikasi server, jadi tidak bisa dipalsukan dari aplikasi.
+Perubahan papan (tambah, ubah, geser kartu, komentar) tersinkron otomatis ke semua anggota yang sedang online. Ada juga **chat grup** dengan **tag peran pengirim** (Pemilik / Ketua Tim / Staf / Pengamat) dan tab **Log Aktivitas** yang mencatat siapa mengubah apa — nama dan peran diambil dari akun Google yang sudah diverifikasi server, jadi tidak bisa dipalsukan dari aplikasi.
 
 #### Peran anggota (4 peran)
 Semua batasan peran ini ditegakkan langsung oleh server (bukan cuma disembunyikan di tampilan), jadi permintaan yang dibuat-buat dari luar aplikasi juga akan ditolak (HTTP 403):
 
 - **Pemilik (`owner`, 1 orang per grup)** — akses penuh. Satu-satunya yang bisa mengubah peran anggota (Ketua Tim / Staf / Pengamat), **mentransfer kepemilikan** grup, mengganti nama grup, dan menghapus grup. Pemilik tidak bisa keluar grup sebelum mentransfer kepemilikan ke anggota lain (setelah transfer, pemilik lama otomatis menjadi Ketua Tim).
 - **Ketua Tim (`lead`)** — akses penuh ke papan (buat/edit/hapus/pindah tugas, atur PIC, kelola kolom, impor tugas lokal), melihat dan membuat ulang kedua kode undangan, mengaktifkan opsi **Pindah ke Selesai perlu persetujuan**, serta mengeluarkan Staf atau Pengamat. Tidak bisa mengubah peran anggota, mengganti nama grup, atau menghapus grup.
-- **Staf (`staff`, peran default saat gabung lewat Kode Anggota)** — bisa membuat tugas (PIC hanya diri sendiri atau tanpa PIC), memindahkan tugas yang PIC-nya dirinya sendiri atau belum ada PIC-nya, mengubah catatan (*description*) pada tugas miliknya tersebut, dan menulis komentar. Staf tidak bisa mengubah judul/prioritas/tenggat/PIC tugas orang lain, menghapus tugas, mengatur kolom, atau melihat kode undangan. Kalau opsi persetujuan Selesai aktif, Staf tidak bisa memindahkan kartu ke kolom **Selesai** — harus oleh Ketua Tim atau Pemilik.
+- **Staf (`staff`, peran default saat gabung lewat Kode Anggota)** — aturannya **“Ada PIC = hanya komentar; belum ada PIC = Staf bisa geser”**:
+  - **Tugas yang sudah punya PIC** (siapa pun PIC-nya, termasuk dirinya sendiri): Staf **hanya bisa membaca dan menulis komentar** progres. Kartu tidak bisa digeser, dan judul, catatan, prioritas, tenggat, status, maupun PIC tidak bisa diubah.
+  - **Tugas yang belum punya PIC:** Staf **boleh menggeser** kartu dan mengubah **catatan (*description*)**, tetapi tetap tidak bisa mengubah judul, prioritas, tenggat, atau PIC. Kalau opsi *persetujuan Selesai* aktif, Staf tidak bisa memindahkan kartu ke kolom **Selesai** — harus oleh Ketua Tim atau Pemilik.
+  - Staf tetap bisa **membuat tugas baru** (PIC hanya diri sendiri atau kosong), tetapi tidak bisa menghapus tugas, mengatur kolom, atau melihat kode undangan.
 - **Pengamat (`viewer`, peran saat gabung lewat Kode Pengamat)** — hanya melihat papan, progres, dan Log Aktivitas, ikut chat grup, dan menulis komentar progres (bisa menghapus komentarnya sendiri). Tidak bisa mengubah atau menggeser kartu dan tidak bisa melihat kode undangan.
 
 Catatan migrasi: peran lama **Editor** dari versi 1.0 otomatis diubah menjadi **Ketua Tim (`lead`)** saat server diperbarui.
@@ -85,7 +92,7 @@ pnpm build:desktop
 
 Hasil build:
 - Aplikasi: `src-tauri/target/release/fishflow.exe`
-- Installer: `src-tauri/target/release/bundle/nsis/FishFlow_1.1.0_x64-setup.exe`
+- Installer: `src-tauri/target/release/bundle/nsis/FishFlow_1.2.0_x64-setup.exe`
 
 Kalau hanya ingin melihat tampilan UI di browser, jalankan `pnpm dev` (fitur SQLite dan integrasi desktop hanya aktif di aplikasi Tauri).
 

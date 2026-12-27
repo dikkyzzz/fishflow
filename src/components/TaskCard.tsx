@@ -3,7 +3,7 @@ import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { motion } from "framer-motion";
 import { Check, Copy, Eye, MessageSquare, MoreHorizontal, Trash2 } from "lucide-react";
-import type { ColumnId, GroupRole, Priority, Task } from "@/types";
+import type { ColumnId, GroupRole, Task } from "@/types";
 import { cn } from "@/lib/utils";
 import { columnLabelById, priorityLabel, useI18n } from "@/i18n";
 import {
@@ -40,10 +40,16 @@ export interface TaskCardVisualProps {
   onMoveTo?: (status: ColumnId) => void;
 }
 
-const DENSE_DOT: Record<Task["priority"], string> = {
-  high: "bg-rose-500",
-  medium: "bg-blue-500",
-  low: "bg-zinc-400",
+const PRIORITY_RAIL: Record<Task["priority"], string> = {
+  high: "bg-[#d62828]",
+  medium: "bg-[#d97706]",
+  low: "bg-[#0033cc]",
+};
+
+const DENSE_PRIORITY_TEXT: Record<Task["priority"], string> = {
+  high: "text-[#b91c1c] dark:text-[#fca5a5]",
+  medium: "text-[#92400e] dark:text-[#fcd34d]",
+  low: "text-[#0033cc] dark:text-[#9db8ff]",
 };
 
 function useCardPermissions(task: Task) {
@@ -52,7 +58,9 @@ function useCardPermissions(task: Task) {
   const user = useGroupStore((s) => s.user);
   const isCloud = activeGroupId !== PERSONAL_GROUP_ID;
   const group = isCloud ? groups.find((g) => g.id === activeGroupId) ?? null : null;
-  const role: GroupRole | null = group ? group.role : null;
+  const role: GroupRole | null = group
+    ? ((group.members.find((m) => m.id === user?.id)?.role as GroupRole | undefined) ?? group.role ?? null)
+    : null;
   const requireApproval = Boolean(group?.requireDoneApproval);
   return {
     isCloud,
@@ -95,21 +103,31 @@ export function TaskCardVisual({
       transition={{ duration: 0.12, ease: "easeOut" }}
       onClick={isPlaceholder ? undefined : onOpenDetails}
       className={cn(
-        "group relative rounded-xl border text-left transition-colors duration-150 select-none",
+        "group relative overflow-hidden rounded-md border text-left transition-colors duration-150 select-none",
         isOverlay
-          ? "rotate-[1.5deg] cursor-grabbing border-ring/50 bg-card shadow-xl ring-1 ring-black/5 dark:ring-white/10"
+          ? "rotate-[1.5deg] cursor-grabbing border-[#0033cc]/50 bg-card shadow-xl ring-1 ring-[#0033cc]/20"
           : isPlaceholder
             ? "border-dashed border-zinc-400/70 bg-zinc-200/40 dark:border-zinc-600 dark:bg-zinc-800/35"
-            : "border-border bg-card shadow-[0_1px_2px_rgba(0,0,0,0.04)] hover:border-zinc-300 hover:shadow-[0_3px_10px_rgba(0,0,0,0.06)] dark:hover:border-zinc-600 cursor-grab active:cursor-grabbing",
-        dense ? "px-2 py-1.5" : compact ? "px-2.5 py-2" : "px-3 py-2.5",
+            : perms.canDrag
+              ? "border-[#d4d4d8] bg-card shadow-none hover:border-[#0033cc]/45 dark:border-zinc-700 dark:hover:border-[#4d79ff]/50 cursor-grab active:cursor-grabbing"
+              : "border-[#d4d4d8] bg-card shadow-none hover:border-zinc-400 dark:border-zinc-700 cursor-pointer",
+        dense ? "px-2 pb-1.5 pt-2" : compact ? "px-2.5 pb-2 pt-2.5" : "px-3 pb-2.5 pt-3",
       )}
+      data-priority={task.priority}
     >
-      {task.priority === "high" && (
+      {/* BMKG logo signature: stacked blue + green horizontal lists on a white card base */}
+      <span aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-[5px] flex flex-col">
+        <span className="h-[3px] w-full bg-[#0033cc] dark:bg-[#3b6cff]" />
+        <span className="h-[2px] w-full bg-[#009900] dark:bg-[#22c55e]" />
+      </span>
+
+      {/* Priority rail along the left edge */}
+      {!isPlaceholder && (
         <span
           aria-hidden="true"
           className={cn(
-            "absolute left-0 top-2.5 bottom-2.5 w-[2.5px] rounded-r",
-            isPlaceholder ? "bg-transparent" : "bg-rose-500/80",
+            "pointer-events-none absolute left-0 top-[5px] bottom-0 w-[3px]",
+            PRIORITY_RAIL[task.priority],
           )}
         />
       )}
@@ -148,12 +166,19 @@ export function TaskCardVisual({
               >
                 {task.title}
               </p>
-              <div className="mt-1 flex items-center justify-between gap-1">
-                <div className="flex min-w-0 items-center gap-1.5 overflow-hidden">
-              <span className="inline-flex shrink-0 items-center gap-0.5 text-[9.5px] text-muted-foreground">
-                <span className={cn("h-1.5 w-1.5 rounded-full", DENSE_DOT[task.priority])} title={task.priority} />
-                <span>{priorityLabelShortLocal(task.priority)}</span>
-              </span>
+              <div className="mt-1 flex flex-nowrap items-center justify-between gap-1">
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <span
+                    className={cn(
+                      "inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[9.5px] font-semibold leading-none",
+                      DENSE_PRIORITY_TEXT[task.priority],
+                    )}
+                    title={t("card.priorityWithValue", { p: priorityLabel(task.priority, "short") })}
+                    data-testid="priority-badge"
+                  >
+                    <span className={cn("h-[9px] w-[3px]", PRIORITY_RAIL[task.priority])} aria-hidden="true" />
+                    {t("card.priorityWithValue", { p: priorityLabel(task.priority, "short") })}
+                  </span>
                   <DeadlineBadge deadline={task.deadline} status={task.status} now={now} compact tiny />
                   {task.assigneeName && (
                     <span title={task.assigneeName} className="shrink-0">
@@ -172,7 +197,7 @@ export function TaskCardVisual({
                         <button
                           type="button"
                           aria-label={t("card.actionsFor", { title: task.title })}
-                          className="flex h-4 w-4 items-center justify-center rounded text-muted-foreground/70 hover:bg-accent hover:text-foreground cursor-pointer"
+                          className="flex h-4 w-4 shrink-0 items-center justify-center rounded text-muted-foreground/70 hover:bg-accent hover:text-foreground cursor-pointer"
                         >
                           <MoreHorizontal className="h-3 w-3" />
                         </button>
@@ -269,10 +294,6 @@ export function TaskCardVisual({
   );
 }
 
-function priorityLabelShortLocal(p: Priority): string {
-  return priorityLabel(p, "short");
-}
-
 function CardActionsMenuContent({
   task,
   onOpenDetails,
@@ -297,7 +318,7 @@ function CardActionsMenuContent({
       <DropdownMenuItem onSelect={onOpenDetails}>
         <Eye /> {t("card.openDetails")}
       </DropdownMenuItem>
-      <DropdownMenuItem onSelect={onDuplicate} disabled={!perms.canMoveTo("todo") && perms.isCloud}>
+      <DropdownMenuItem onSelect={onDuplicate} disabled={perms.isCloud && !perms.canMoveTo(task.status)}>
         <Copy /> {t("card.duplicateTask")}
       </DropdownMenuItem>
 
@@ -398,7 +419,7 @@ export const SortableTaskCard = memo(function SortableTaskCard({
       data-tour="task-card"
       data-can-drag={perms.canDrag ? "true" : "false"}
       className={cn(
-        "touch-manipulation rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "touch-manipulation rounded-md outline-none focus-visible:ring-2 focus-visible:ring-[#0033cc]",
         isDragging && "z-0",
         !perms.canDrag && "cursor-default",
       )}

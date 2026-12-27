@@ -92,7 +92,7 @@ describe("role permissions (server matrix mirror)", () => {
     expect(canTransferOwnership("lead", "u1", "u2")).toBe(false);
   });
 
-  it("staff can only move PIC-self/unassigned tasks and respects Done approval", () => {
+  it("staff can only move tasks without a PIC (comment-only on assigned tasks) and respects Done approval", () => {
     const mine = task("m", { assigneeId: "staff-1" });
     const unassigned = task("u", { assigneeId: null });
     const other = task("o", { assigneeId: "lead-1" });
@@ -102,25 +102,37 @@ describe("role permissions (server matrix mirror)", () => {
     expect(canDeleteTask("staff")).toBe(false);
     expect(canManageColumns("staff")).toBe(false);
 
-    expect(canMoveTask("staff", "staff-1", mine, "in_progress", false)).toBe(true);
-    expect(canMoveTask("staff", "staff-1", unassigned, "in_progress", false)).toBe(true);
+    // Assigned tasks (even own PIC) are comment-only for staff — cannot drag or move
+    expect(canDragTask("staff", "staff-1", mine)).toBe(false);
+    expect(canMoveTask("staff", "staff-1", mine, "in_progress", false)).toBe(false);
     expect(canMoveTask("staff", "staff-1", other, "in_progress", false)).toBe(false);
+    expect(canStaffMoveHere("staff", "staff-1", mine, "in_progress", false).reasonKey).toBe("permStaffCommentOnly");
 
-    // Done approval blocks Done only
-    expect(canMoveTask("staff", "staff-1", mine, "done", true)).toBe(false);
-    expect(canStaffMoveHere("staff", "staff-1", mine, "done", true).reasonKey).toBe("permDoneApproval");
-    expect(canMoveTask("staff", "staff-1", mine, "done", false)).toBe(true);
+    // Unassigned tasks can be moved by staff
+    expect(canDragTask("staff", "staff-1", unassigned)).toBe(true);
+    expect(canMoveTask("staff", "staff-1", unassigned, "in_progress", false)).toBe(true);
+
+    // Done approval blocks moving unassigned tasks to Done
+    expect(canMoveTask("staff", "staff-1", unassigned, "done", true)).toBe(false);
+    expect(canStaffMoveHere("staff", "staff-1", unassigned, "done", true).reasonKey).toBe("permDoneApproval");
+    expect(canMoveTask("staff", "staff-1", unassigned, "done", false)).toBe(true);
+    // Assigned tasks stay blocked by PIC rule regardless of requireDoneApproval
+    expect(canMoveTask("staff", "staff-1", mine, "done", false)).toBe(false);
     expect(canMoveTask("lead", "lead-1", other, "done", true)).toBe(true);
 
-    // Fields
-    expect(canEditTaskField("staff", "staff-1", mine, "description")).toBe(true);
+    // Fields: staff only edits description on tasks without a PIC; always can comment
+    expect(canEditTaskField("staff", "staff-1", mine, "description")).toBe(false);
+    expect(canEditTaskField("staff", "staff-1", unassigned, "description")).toBe(true);
     expect(canEditTaskField("staff", "staff-1", other, "description")).toBe(false);
-    expect(canEditTaskField("staff", "other-2", task("c", { createdById: "other-2", assigneeId: "lead-1" }), "description")).toBe(true);
+    expect(canEditTaskField("staff", "other-2", task("c", { createdById: "other-2", assigneeId: "lead-1" }), "description")).toBe(false);
     expect(canEditTaskField("staff", "staff-1", mine, "title")).toBe(false);
     expect(canEditTaskField("staff", "staff-1", mine, "priority")).toBe(false);
     expect(canEditTaskField("staff", "staff-1", mine, "assignee")).toBe(false);
     expect(canEditTaskField("staff", "staff-1", mine, "deadline")).toBe(false);
+    expect(canEditTaskField("staff", "staff-1", mine, "status")).toBe(false);
+    expect(canEditTaskField("staff", "staff-1", unassigned, "status")).toBe(true);
     expect(canEditTaskField("staff", "staff-1", mine, "comment")).toBe(true);
+    expect(canEditTaskField("staff", "staff-1", unassigned, "comment")).toBe(true);
   });
 });
 

@@ -187,9 +187,19 @@ export interface ChatMessage {
   userId: string;
   userName: string;
   userPicture?: string;
+  /** Server-stamped role of the sender in this group (never trusted from client payload). */
+  userRole?: GroupRole | null;
   text: string;
   clientId?: string | null;
   createdAt: string;
+}
+
+export interface InvitePreview {
+  groupId: string;
+  name: string;
+  memberCount: number;
+  roleIfJoining: GroupRole;
+  kind: "main" | "viewer";
 }
 
 export type ActivityAction =

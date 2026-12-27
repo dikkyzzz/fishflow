@@ -3,15 +3,17 @@ import {
   Check,
   Copy,
   Crown,
+  Link2,
+  LogIn,
   LogOut,
   RefreshCw,
-  ShieldCheck,
+  Smartphone,
   Trash2,
   UserMinus,
   Users,
 } from "lucide-react";
 import { toast } from "sonner";
-import type { CloudGroup, GroupRole } from "@/types";
+import type { CloudGroup, GroupRole, InvitePreview } from "@/types";
 import { PERSONAL_GROUP_ID } from "@/types";
 import {
   canKickMember,
@@ -19,12 +21,12 @@ import {
   canManageGroupWorkflow,
   canTransferOwnership,
   canViewMainCode,
-  roleLabelKey,
 } from "@/lib/permissions";
 import { useGroupStore } from "@/stores/groupStore";
 import { useI18n } from "@/i18n";
-import { cn } from "@/lib/utils";
 import { Avatar } from "@/components/Avatar";
+import { RoleBadge } from "@/components/RoleBadge";
+import { buildDeepLink, buildInviteUrl, sanitizeInviteCode } from "@/lib/inviteLink";
 import {
   Dialog,
   DialogContent,
@@ -124,65 +126,165 @@ export function JoinGroupDialog() {
   const open = useGroupStore((s) => s.joinGroupOpen);
   const setOpen = useGroupStore((s) => s.setJoinGroupOpen);
   const joinGroup = useGroupStore((s) => s.joinGroup);
+  const previewInviteCode = useGroupStore((s) => s.previewInviteCode);
+  const setAuthDialogOpen = useGroupStore((s) => s.setAuthDialogOpen);
+  const token = useGroupStore((s) => s.token);
+  const joinCodePrefill = useGroupStore((s) => s.joinCodePrefill);
+  const joinFromLink = useGroupStore((s) => s.joinFromLink);
+
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
+  const [preview, setPreview] = useState<InvitePreview | null>(null);
+  const [previewState, setPreviewState] = useState<"idle" | "loading" | "ok" | "invalid">("idle");
 
   useEffect(() => {
     if (open) {
-      setCode("");
+      setCode(sanitizeInviteCode(joinCodePrefill));
       setBusy(false);
     }
-  }, [open]);
+    // Only re-seed when dialog opens or external prefill changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, joinCodePrefill]);
+
+  const cleanCode = sanitizeInviteCode(code);
+
+  useEffect(() => {
+    if (!open || !token || cleanCode.length < 4) {
+      setPreview(null);
+      setPreviewState("idle");
+      return;
+    }
+    let cancelled = false;
+    setPreviewState("loading");
+    const timer = setTimeout(() => {
+      void previewInviteCode(cleanCode).then((res) => {
+        if (cancelled) return;
+        if (res?.preview) {
+          setPreview(res.preview);
+          setPreviewState("ok");
+        } else {
+          setPreview(null);
+          setPreviewState("invalid");
+        }
+      });
+    }, 220);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [open, token, cleanCode, previewInviteCode]);
 
   const submit = async () => {
-    const clean = code.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
-    if (clean.length < 4 || busy) return;
+    if (cleanCode.length < 4 || busy) return;
+    if (!token) {
+      useGroupStore.setState({ joinCodePrefill: cleanCode, joinGroupOpen: true });
+      setAuthDialogOpen(true);
+      toast.info(t("group.loginFirstForInvite"));
+      return;
+    }
     setBusy(true);
-    const g = await joinGroup(clean);
+    const g = await joinGroup(cleanCode);
     setBusy(false);
     if (g) setCode("");
   };
 
   return (
     <Dialog open={open} onOpenChange={(v) => !busy && setOpen(v)}>
-      <DialogContent className="max-w-md" data-testid="join-group-dialog">
-        <DialogHeader>
-          <DialogTitle>{t("group.joinTitle")}</DialogTitle>
-          <DialogDescription>{t("group.joinDesc")}</DialogDescription>
-        </DialogHeader>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void submit();
-          }}
-          className="space-y-4"
-        >
-          <div className="space-y-1.5">
-            <Label htmlFor="invite-code-input">{t("group.codeLabel")}</Label>
-            <Input
-              id="invite-code-input"
-              autoFocus
-              value={code}
-              onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8))}
-              placeholder={t("group.codePlaceholder")}
-              maxLength={8}
-              className="font-mono text-xl tracking-[0.3em] text-center uppercase h-12"
-              data-testid="invite-code-input"
-            />
-          </div>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setOpen(false)}>
-              {t("common.cancel")}
-            </Button>
-            <Button
-              type="submit"
-              disabled={code.replace(/[^A-Za-z0-9]/g, "").length < 4 || busy}
-              data-testid="join-group-submit"
+      <DialogContent className="max-w-md overflow-hidden p-0 gap-0" data-testid="join-group-dialog" data-from-link={joinFromLink ? "true" : "false"}>
+        <div className="bmkg-stripe h-1.5 w-full" aria-hidden="true" />
+        <div className="p-6 space-y-4">
+          <DialogHeader>
+            <DialogTitle>{t("group.joinTitle")}</DialogTitle>
+            <DialogDescription>{t("group.joinDesc")}</DialogDescription>
+          </DialogHeader>
+          {joinFromLink && cleanCode && (
+            <div
+              className="rounded-md border border-[#009900]/30 bg-[#effbf0] px-3 py-2 text-[11.5px] leading-snug text-[#006b00] dark:border-[#22c55e]/35 dark:bg-[#009900]/15 dark:text-[#86efac]"
+              data-testid="join-link-banner"
             >
-              {busy ? t("group.joining") : t("group.joinAction")}
-            </Button>
-          </DialogFooter>
-        </form>
+              {t("group.joinLinkBanner")}
+            </div>
+          )}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void submit();
+            }}
+            className="space-y-4"
+          >
+            <div className="space-y-1.5">
+              <Label htmlFor="invite-code-input">{t("group.codeLabel")}</Label>
+              <Input
+                id="invite-code-input"
+                autoFocus
+                value={code}
+                onChange={(e) => {
+                  setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8));
+                  useGroupStore.getState().setJoinCodePrefill("");
+                }}
+                placeholder={t("group.codePlaceholder")}
+                maxLength={8}
+                className="font-mono text-xl tracking-[0.3em] text-center uppercase h-12 rounded-md"
+                data-testid="invite-code-input"
+              />
+            </div>
+
+            {token && cleanCode.length >= 4 && previewState !== "idle" && (
+              <div
+                className="rounded-md border border-border bg-muted/40 px-3 py-2.5 text-xs"
+                data-testid="join-invite-preview"
+                data-preview-state={previewState}
+              >
+                {previewState === "loading" && <span className="text-muted-foreground">{t("group.connecting")}</span>}
+                {previewState === "invalid" && <span className="text-destructive">{t("auth.joinFailed")}</span>}
+                {previewState === "ok" && preview && (
+                  <div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="min-w-0 font-semibold text-foreground break-words">{preview.name}</p>
+                      <RoleBadge role={preview.roleIfJoining} />
+                    </div>
+                    <p className="mt-1.5 text-[11px] leading-snug text-muted-foreground">
+                      {t("group.membersCount", { n: preview.memberCount })} ·{" "}
+                      {preview.roleIfJoining === "viewer" ? t("group.joinRoleViewerPreview") : t("group.joinRoleStaffPreview")}
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {!token && (
+              <div className="space-y-2 rounded-md border border-[#0033cc]/20 bg-[#f5f8ff] p-3 dark:border-[#4d79ff]/30 dark:bg-[#0033cc]/10">
+                <p className="text-[11.5px] leading-snug text-muted-foreground">{t("group.loginFirstForInvite")}</p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full rounded-md border-[#0033cc]/40 bg-background font-semibold text-[#0033cc] hover:bg-[#eef4ff] dark:text-[#93c5fd]"
+                  onClick={() => {
+                    useGroupStore.setState({ joinCodePrefill: cleanCode, joinGroupOpen: true });
+                    setAuthDialogOpen(true);
+                  }}
+                  data-testid="join-login-google"
+                >
+                  <LogIn className="h-3.5 w-3.5" /> {t("auth.signInGoogle")}
+                </Button>
+              </div>
+            )}
+
+            <DialogFooter>
+              <Button type="button" variant="outline" className="rounded-md" onClick={() => setOpen(false)}>
+                {t("common.cancel")}
+              </Button>
+              <Button
+                type="submit"
+                className="rounded-md"
+                disabled={cleanCode.length < 4 || busy}
+                data-testid="join-group-submit"
+              >
+                {busy ? t("group.joining") : t("group.joinAction")}
+              </Button>
+            </DialogFooter>
+          </form>
+        </div>
       </DialogContent>
     </Dialog>
   );
@@ -211,7 +313,7 @@ export function GroupManageDialog() {
     groups.find((g) => g.id !== PERSONAL_GROUP_ID) ??
     null;
 
-  const [copiedKind, setCopiedKind] = useState<"main" | "viewer" | null>(null);
+  const [copiedKind, setCopiedKind] = useState<"main" | "viewer" | "link" | "deeplink" | null>(null);
   const [nameDraft, setNameDraft] = useState("");
   const [memberToRemove, setMemberToRemove] = useState<{ id: string; name: string } | null>(null);
   const [memberToTransfer, setMemberToTransfer] = useState<{ id: string; name: string } | null>(null);
@@ -248,16 +350,16 @@ export function GroupManageDialog() {
     }
   };
 
-  const roleBadgeClass = (role: GroupRole) =>
-    role === "owner"
-      ? "bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300"
-      : role === "lead"
-        ? "bg-blue-50 text-blue-700 dark:bg-blue-500/10 dark:text-blue-300"
-        : role === "viewer"
-          ? "bg-purple-50 text-purple-700 dark:bg-purple-500/10 dark:text-purple-300"
-          : "bg-muted text-muted-foreground";
-
-  const roleLabel = (role: GroupRole) => t(roleLabelKey(role));
+  const copyLink = async (text: string, kind: "link" | "deeplink") => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKind(kind);
+      setTimeout(() => setCopiedKind(null), 1800);
+      toast.success(t("group.inviteLinkCopied"));
+    } catch {
+      toast.info(text);
+    }
+  };
 
   return (
     <>
@@ -272,8 +374,9 @@ export function GroupManageDialog() {
                 {t("group.membersCount", { n: group.memberCount })} ·{" "}
                 {t("group.onlineCount", { n: group.members.filter((m) => m.online || onlineIds.has(m.id)).length })}
               </span>
-              <span className="inline-flex items-center rounded-md bg-accent px-1.5 py-0.5 text-[10px] font-medium text-foreground">
-                {t("group.viewRoleBadge")} {roleLabel(myRole)}
+              <span className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                {t("group.viewRoleBadge")}
+                <RoleBadge role={myRole} compact />
               </span>
             </DialogDescription>
           </DialogHeader>
@@ -306,7 +409,35 @@ export function GroupManageDialog() {
                     </Button>
                   </div>
                 </div>
-                <div className="mt-2 flex justify-end">
+                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5">
+                  <span className="text-[11px] text-muted-foreground">{t("group.inviteLinkHint")}</span>
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      type="button"
+                      variant="default"
+                      size="sm"
+                      className="h-7 text-[11px]"
+                      onClick={() => group.code && void copyLink(buildInviteUrl(group.code), "link")}
+                      data-testid="copy-invite-link"
+                    >
+                      {copiedKind === "link" ? <Check className="h-3 w-3" /> : <Link2 className="h-3 w-3" />}
+                      {t("group.copyInviteLink")}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-7 text-[11px]"
+                      title={group.code ? buildDeepLink(group.code) : undefined}
+                      onClick={() => group.code && void copyLink(buildDeepLink(group.code), "deeplink")}
+                      data-testid="copy-deeplink"
+                    >
+                      {copiedKind === "deeplink" ? <Check className="h-3 w-3" /> : <Smartphone className="h-3 w-3" />}
+                      {t("group.copyDeepLink")}
+                    </Button>
+                  </div>
+                </div>
+                <div className="mt-1 flex justify-end">
                   <Button
                     type="button"
                     variant="ghost"
@@ -344,7 +475,20 @@ export function GroupManageDialog() {
                     </Button>
                   </div>
                 </div>
-                <div className="mt-2 flex justify-end">
+                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5">
+                  <span className="text-[11px] text-muted-foreground">{t("group.inviteLinkHint")}</span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-7 text-[11px]"
+                    onClick={() => group.viewerCode && void copyLink(buildInviteUrl(group.viewerCode), "link")}
+                    data-testid="copy-viewer-invite-link"
+                  >
+                    <Link2 className="h-3 w-3" /> {t("group.copyInviteLink")}
+                  </Button>
+                </div>
+                <div className="mt-1 flex justify-end">
                   <Button
                     type="button"
                     variant="ghost"
@@ -458,16 +602,7 @@ export function GroupManageDialog() {
                           </SelectContent>
                         </Select>
                       ) : (
-                        <span
-                          className={cn(
-                            "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-medium",
-                            roleBadgeClass(targetRole),
-                          )}
-                        >
-                          {targetRole === "owner" && <Crown className="h-2.5 w-2.5" />}
-                          {targetRole === "lead" && <ShieldCheck className="h-2.5 w-2.5" />}
-                          {roleLabel(targetRole)}
-                        </span>
+                        <RoleBadge role={targetRole} compact />
                       )}
 
                       {canTransferOwnership(myRole, user?.id, m.id) && (

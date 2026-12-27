@@ -215,8 +215,9 @@ def quit_app(cdp: CDP, proc: subprocess.Popen):
 
 
 def run():
-    subprocess.run(["taskkill", "/F", "/IM", "fishflow.exe"], capture_output=True)
-    time.sleep(0.5)
+    # Never taskkill by image name — that would close a user's running FishFlow instance.
+    # This script only manages the child process it spawns (isolated TASKFLOW_DATA_DIR).
+    time.sleep(0.2)
     if E2E_DIR.exists():
         shutil.rmtree(E2E_DIR, ignore_errors=True)
     SHOTS_DIR.mkdir(parents=True, exist_ok=True)

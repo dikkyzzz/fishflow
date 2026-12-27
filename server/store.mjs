@@ -90,6 +90,11 @@ export function openDatabase(dbPath) {
     db.exec("ALTER TABLE groups ADD COLUMN require_done_approval INTEGER NOT NULL DEFAULT 0");
   }
 
+  const chatCols = db.prepare("PRAGMA table_info(chat_messages)").all().map((c) => c.name);
+  if (!chatCols.includes("user_role")) {
+    db.exec("ALTER TABLE chat_messages ADD COLUMN user_role TEXT");
+  }
+
   const memberTableSql =
     db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='members'").get()?.sql || "";
   if (memberTableSql.includes("'editor'")) {

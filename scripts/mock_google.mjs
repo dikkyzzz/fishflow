@@ -28,6 +28,12 @@ const MOCK_USERS = {
     name: "Sinta Dewi",
     picture: "",
   },
+  rahma: {
+    sub: "google-sub-rahma-3003",
+    email: "rahma.putri@gmail.com",
+    name: "Rahma Putri",
+    picture: "",
+  },
 };
 
 const { privateKey, publicKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });

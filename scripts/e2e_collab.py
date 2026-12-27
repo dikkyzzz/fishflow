@@ -436,7 +436,7 @@ def get_logs(cdp: CDP) -> list[dict]:
 
 
 def run():
-    subprocess.run(["taskkill", "/F", "/IM", "fishflow.exe"], capture_output=True)
+    # Never taskkill by image name — a separate user FishFlow instance may be running.
     time.sleep(0.6)
     if WORK.exists():
         shutil.rmtree(WORK, ignore_errors=True)
@@ -881,6 +881,20 @@ def run():
             time.sleep(0.2)
         print("   OK: B->A chat delivered and unread badge cleared when B opened chat")
 
+        # Chat role badges: A is owner, B is lead at this point — verify both sides show accurate badges
+        for cdp, expected_a, expected_b in ((cdp_a, "owner", "lead"), (cdp_b, "owner", "lead")):
+            cdp.click_selector('[data-testid="toggle-collab-panel"]')
+            cdp.click_selector('[data-testid="panel-tab-chat"]')
+            wait_until(
+                f"{cdp.name}: role badges visible in chat",
+                lambda c=cdp, ea=expected_a, eb=expected_b: c.eval(
+                    f"document.querySelectorAll('[data-testid=\"chat-messages-list\"] [data-testid=\"role-badge-{ea}\"]').length >= 1 && document.querySelectorAll('[data-testid=\"chat-messages-list\"] [data-testid=\"role-badge-{eb}\"]').length >= 1"
+                ),
+            )
+            cdp.click_selector('[data-testid="toggle-collab-panel"]')
+            time.sleep(0.2)
+        print("   OK: Chat messages show accurate role badges (Pemilik & Ketua Tim) on both clients")
+
         print("12. Testing Ownership Transfer (A -> B via UI, B -> A via UI)...")
         s_b = stored_session(WORK / "inst-b")
         open_manage_dialog(cdp_a)
@@ -1032,7 +1046,7 @@ def run():
                     proc.kill()
                 except Exception:
                     pass
-        subprocess.run(["taskkill", "/F", "/IM", "fishflow.exe"], capture_output=True)
+        # Do not taskkill /IM fishflow.exe here — the user may have a separate FishFlow instance running.
 
 
 if __name__ == "__main__":

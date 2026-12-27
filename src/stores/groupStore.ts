@@ -5,6 +5,8 @@ import type {
   ChatMessage,
   CloudGroup,
   Column,
+  GroupRole,
+  InvitePreview,
   Task,
   UserProfile,
 } from "@/types";
@@ -34,7 +36,6 @@ import { setSessionContext } from "@/lib/sessionContext";
 import { hasCompletedTour } from "@/stores/tourStore";
 import { canManageColumns } from "@/lib/permissions";
 import { useTourStore } from "@/stores/tourStore";
-import type { GroupRole } from "@/types";
 
 type ConnectionStatus = "offline" | "connecting" | "online" | "reconnecting";
 
@@ -65,6 +66,12 @@ interface GroupStoreState {
   groupManageOpen: boolean;
   createGroupOpen: boolean;
   joinGroupOpen: boolean;
+  /** Invite code prefilled from an invite link or typed before login redirect. */
+  joinCodePrefill: string;
+  /** True when join dialog came from an invite link (1-click confirmation panel). */
+  joinFromLink: boolean;
+  /** Join again automatically after Google sign-in completes (0-click deep link). */
+  pendingAutoJoinCode: string | null;
 
   hydrateCloud: () => Promise<void>;
   setServerUrl: (url: string) => Promise<void>;
@@ -77,6 +84,9 @@ interface GroupStoreState {
 
   createGroup: (name: string) => Promise<CloudGroup | null>;
   joinGroup: (code: string) => Promise<CloudGroup | null>;
+  previewInviteCode: (code: string) => Promise<{ preview: InvitePreview; alreadyMember: boolean; currentRole: GroupRole | null } | null>;
+  /** Open the Join Group panel with a code from a `fishflow://join/...` or web invite link. */
+  openJoinWithCode: (code: string, options?: { fromLink?: boolean; autoJoin?: boolean }) => void;
   renameGroup: (groupId: string, name: string) => Promise<boolean>;
   regenerateInviteCode: (groupId: string, kind?: "main" | "viewer") => Promise<void>;
   updateMemberRole: (groupId: string, userId: string, role: "lead" | "staff" | "viewer") => Promise<boolean>;
@@ -98,6 +108,7 @@ interface GroupStoreState {
   setGroupManageOpen: (open: boolean) => void;
   setCreateGroupOpen: (open: boolean) => void;
   setJoinGroupOpen: (open: boolean) => void;
+  setJoinCodePrefill: (code: string) => void;
 }
 
 const CLIENT_ID_STORAGE = "taskflow.cloud.clientId";
@@ -158,6 +169,12 @@ function applyRemoteBoardOp(op: BoardOpName, payload: Record<string, unknown>) {
   useTaskStore.setState({ tasks: next.tasks, columns: next.columns });
 }
 
+function resolveChatRole(m: ChatMessage, groups: CloudGroup[]): GroupRole | null {
+  const group = groups.find((g) => g.id === m.groupId);
+  const member = group?.members?.find((memberItem) => memberItem.id === m.userId);
+  return member?.role ?? m.userRole ?? null;
+}
+
 async function loadGroupSideData(set: (partial: Partial<GroupStoreState>) => void, get: () => GroupStoreState, groupId: string) {
   const { token, serverUrl } = get();
   if (!token || groupId === PERSONAL_GROUP_ID) return;
@@ -168,7 +185,11 @@ async function loadGroupSideData(set: (partial: Partial<GroupStoreState>) => voi
       cloudApi.getGroup(serverUrl, token, groupId),
     ]);
     if (get().activeGroupId !== groupId) return;
-    set({ messages: msgRes.messages, logs: logRes.entries });
+    const groups = get().groups.map((g) => (g.id === groupRes.group.id ? { ...g, ...groupRes.group } : g));
+    set({
+      messages: msgRes.messages.map((m) => ({ ...m, userRole: resolveChatRole(m, groups) })),
+      logs: logRes.entries,
+    });
     updateGroupInList(set, get, groupRes.group);
   } catch (err) {
     console.warn("Failed to load group side data:", err);
@@ -283,16 +304,17 @@ function connectWebSocket(set: (partial: Partial<GroupStoreState>) => void, get:
       }
 
       case "chat-message": {
-        const m = msg.message as ChatMessage | undefined;
-        if (!m) break;
+        const raw = msg.message as ChatMessage | undefined;
+        if (!raw) break;
+        const m: ChatMessage = { ...raw, userRole: resolveChatRole(raw, get().groups) };
         const isActiveGroup = m.groupId === currentGroupId;
         const prev = get().messages;
         if (isActiveGroup) {
           const exists = prev.some((x) => x.id === m.id || (m.clientId && x.clientId === m.clientId));
-          const nextList = exists ? prev.filter((x) => x.id !== m.id) : [...prev, m];
+          const nextList = exists ? prev.map((x) => (x.id === m.id || (m.clientId && x.clientId === m.clientId) ? m : x)) : [...prev, m];
           set({
             messages: nextList.slice(-300),
-            unreadChatCount: get().rightPanelOpen && get().rightPanelTab === "chat" ? 0 : get().unreadChatCount + (m.userId !== get().user?.id ? 1 : 0),
+            unreadChatCount: exists ? get().unreadChatCount : get().rightPanelOpen && get().rightPanelTab === "chat" ? 0 : get().unreadChatCount + (m.userId !== get().user?.id ? 1 : 0),
           });
         }
         if (m.userId !== get().user?.id && !(get().rightPanelOpen && get().rightPanelTab === "chat" && isActiveGroup)) {
@@ -519,6 +541,9 @@ export const useGroupStore = create<GroupStoreState>((set, get) => ({
   groupManageOpen: false,
   createGroupOpen: false,
   joinGroupOpen: false,
+  joinCodePrefill: "",
+  joinFromLink: false,
+  pendingAutoJoinCode: null,
 
   hydrateCloud: async () => {
     const prefs: CloudPrefs = await loadCloudPrefs();
@@ -554,6 +579,17 @@ export const useGroupStore = create<GroupStoreState>((set, get) => ({
 
     await get().checkServerConnection();
     set({ hydrated: true });
+
+    // Resume a deep-link auto-join that arrived before stored session finished hydrating
+    const deferredAutoJoin = get().pendingAutoJoinCode;
+    if (deferredAutoJoin) {
+      set({ pendingAutoJoinCode: null });
+      if (get().token) {
+        await get().joinGroup(deferredAutoJoin);
+      } else {
+        set({ joinCodePrefill: deferredAutoJoin, joinFromLink: true, joinGroupOpen: true, authDialogOpen: false });
+      }
+    }
   },
 
   setServerUrl: async (url) => {
@@ -635,7 +671,18 @@ export const useGroupStore = create<GroupStoreState>((set, get) => ({
       await saveCloudPrefs({ serverUrl, googleClientId: clientId });
       toast.success(`${t("auth.loginSuccess")} — ${user.name}`);
       await get().refreshGroups();
-      if (!hasCompletedTour(user.id)) {
+
+      // Resume a pending invite link / typed join code after Google login
+      const pendingJoin = get().pendingAutoJoinCode;
+      const prefillJoin = get().joinCodePrefill;
+      if (pendingJoin) {
+        set({ pendingAutoJoinCode: null, joinCodePrefill: pendingJoin });
+        await get().joinGroup(pendingJoin);
+      } else if (prefillJoin) {
+        set({ joinGroupOpen: true });
+      }
+
+      if (!hasCompletedTour(user.id) && !pendingJoin && !prefillJoin) {
         setTimeout(() => useTourStore.getState().start(user.id), 700);
       }
       return true;
@@ -734,14 +781,27 @@ export const useGroupStore = create<GroupStoreState>((set, get) => ({
 
   joinGroup: async (code) => {
     const { token, serverUrl } = get();
+    const cleanCode = code.replace(/[^A-Za-z0-9]/g, "").toUpperCase().slice(0, 12);
+    if (!cleanCode) return null;
     if (!token) {
-      set({ joinGroupOpen: false, authDialogOpen: true });
+      set({
+        joinGroupOpen: false,
+        authDialogOpen: true,
+        joinCodePrefill: cleanCode,
+        pendingAutoJoinCode: cleanCode,
+      });
       return null;
     }
     try {
-      const { group, joined } = await cloudApi.joinGroup(serverUrl, token, code);
+      const { group, joined } = await cloudApi.joinGroup(serverUrl, token, cleanCode);
       const { groups } = await cloudApi.listGroups(serverUrl, token);
-      set({ groups, joinGroupOpen: false });
+      set({
+        groups,
+        joinGroupOpen: false,
+        joinCodePrefill: "",
+        joinFromLink: false,
+        pendingAutoJoinCode: null,
+      });
       toast.success(
         joined
           ? t("group.groupJoined", { name: group.name })
@@ -750,11 +810,63 @@ export const useGroupStore = create<GroupStoreState>((set, get) => ({
       await get().selectCloudGroup(group.id);
       return group;
     } catch (err) {
+      set({ pendingAutoJoinCode: null });
+      // If triggered by a deep link while logged in, open the panel with the code prefilled so user can retry
+      if (!get().joinGroupOpen && get().joinFromLink) {
+        set({ joinCodePrefill: cleanCode, joinGroupOpen: true });
+      }
       toast.error(t("auth.joinFailed"), {
         description: err instanceof Error ? err.message : String(err),
       });
       return null;
     }
+  },
+
+  previewInviteCode: async (code) => {
+    const { token, serverUrl } = get();
+    const cleanCode = code.replace(/[^A-Za-z0-9]/g, "").toUpperCase().slice(0, 12);
+    if (!token || cleanCode.length < 4) return null;
+    try {
+      return await cloudApi.invitePreview(serverUrl, token, cleanCode);
+    } catch {
+      return null;
+    }
+  },
+
+  openJoinWithCode: (code, options = {}) => {
+    const cleanCode = code.replace(/[^A-Za-z0-9]/g, "").toUpperCase().slice(0, 12);
+    if (cleanCode.length < 4) return;
+    const fromLink = options.fromLink !== false;
+    const autoJoin = Boolean(options.autoJoin);
+
+    if (autoJoin) {
+      if (get().token && get().hydrated) {
+        void get().joinGroup(cleanCode);
+        return;
+      }
+      // Defer until session hydration finishes (or wait for Google login if unauthenticated)
+      set({
+        pendingAutoJoinCode: cleanCode,
+        joinCodePrefill: cleanCode,
+        joinFromLink: true,
+        joinGroupOpen: !get().hydrated ? false : get().joinGroupOpen,
+        authDialogOpen: get().hydrated ? true : false,
+        groupManageOpen: false,
+        createGroupOpen: false,
+      });
+      if (!get().hydrated) {
+        set({ joinGroupOpen: false });
+      }
+      return;
+    }
+
+    set({
+      joinCodePrefill: cleanCode,
+      joinFromLink: fromLink,
+      joinGroupOpen: true,
+      groupManageOpen: false,
+      createGroupOpen: false,
+    });
   },
 
   renameGroup: async (groupId, name) => {
@@ -987,5 +1099,13 @@ export const useGroupStore = create<GroupStoreState>((set, get) => ({
   setAuthDialogOpen: (open) => set({ authDialogOpen: open }),
   setGroupManageOpen: (open) => set({ groupManageOpen: open }),
   setCreateGroupOpen: (open) => set({ createGroupOpen: open }),
-  setJoinGroupOpen: (open) => set({ joinGroupOpen: open }),
+  setJoinGroupOpen: (open) => {
+    if (open) {
+      // Manual open from menu: clear any stale link prefill so the field starts clean.
+      set({ joinGroupOpen: true, joinCodePrefill: "", joinFromLink: false, pendingAutoJoinCode: null });
+    } else {
+      set({ joinGroupOpen: false, joinCodePrefill: "", joinFromLink: false, pendingAutoJoinCode: null });
+    }
+  },
+  setJoinCodePrefill: (code) => set({ joinCodePrefill: code }),
 }));

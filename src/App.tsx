@@ -28,6 +28,7 @@ import { useViewport } from "@/lib/useViewport";
 import { toast } from "sonner";
 import type { Task } from "@/types";
 import { columnLabelById, useI18n } from "@/i18n";
+import { initDeepLinkListener } from "@/desktop/deepLink";
 
 export function App() {
   const { t: tr } = useI18n();
@@ -85,6 +86,15 @@ export function App() {
     });
     return () => cleanup?.();
   }, [openNewTask]);
+
+  // `fishflow://join/<CODE>` deep links from browser or OS shell
+  useEffect(() => {
+    let cleanup: (() => void) | undefined;
+    void initDeepLinkListener().then((fn) => {
+      cleanup = fn;
+    });
+    return () => cleanup?.();
+  }, []);
 
   // Toast feedback on task status movement
   useEffect(() => {
@@ -196,6 +206,8 @@ export function App() {
     <TooltipProvider delayDuration={350}>
       <div className="flex h-screen w-screen flex-col overflow-hidden bg-background text-foreground">
         <TitleBar />
+        {/* Signature BMKG accent strip — blue and green lists on a clean white base */}
+        <div className="bmkg-stripe h-[4px] w-full shrink-0" aria-hidden="true" />
 
         {/* Body: board + optional right collaboration panel */}
         <div className="relative flex min-h-0 flex-1 overflow-hidden">

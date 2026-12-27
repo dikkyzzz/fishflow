@@ -17,9 +17,9 @@ import { SortableTaskCard } from "@/components/TaskCard";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 const STATUS_DOT: Record<ColumnId, string> = {
-  todo: "border-2 border-zinc-400 bg-transparent",
-  in_progress: "bg-blue-500 ring-2 ring-blue-500/20",
-  done: "bg-emerald-500 ring-2 ring-emerald-500/20",
+  todo: "bg-[#0033cc]",
+  in_progress: "bg-[#d97706]",
+  done: "bg-[#009900]",
 };
 
 interface TaskColumnProps {
@@ -180,15 +180,21 @@ export const TaskColumn = memo(function TaskColumn({
       aria-label={`${displayTitle} column`}
       data-column-id={id}
       className={cn(
-        "group/section flex h-full min-h-0 min-w-0 flex-1 flex-col rounded-xl border transition-colors duration-150",
+        "group/section relative flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-md border bg-column transition-colors duration-150",
         isColumnDragging && "opacity-35",
         highlighted
-          ? "border-ring/60 bg-column-drop"
+          ? "border-[#0033cc]/60 bg-column-drop ring-1 ring-[#0033cc]/25"
           : isBeingDragged
-            ? "border-border bg-column"
-            : "border-border bg-column",
+            ? "border-border"
+            : "border-border hover:border-zinc-300 dark:hover:border-zinc-600",
       )}
     >
+      {/* BMKG logo accent: blue + green horizontal lists */}
+      <div className="flex h-1 w-full shrink-0" aria-hidden="true">
+        <div className="h-full w-2/3 bg-[#0033cc] dark:bg-[#3b6cff]" />
+        <div className="h-full w-1/3 bg-[#009900] dark:bg-[#22c55e]" />
+      </div>
+
       {/* Column header */}
       <div
         className={cn(
@@ -330,7 +336,7 @@ export const TaskColumn = memo(function TaskColumn({
       <div
         ref={setDropRef}
         className={cn(
-          "kanban-scroll flex-1 overflow-y-auto rounded-b-xl transition-colors duration-150 min-h-0",
+          "kanban-scroll flex-1 overflow-y-auto rounded-b-md transition-colors duration-150 min-h-0",
           dense ? "px-1.5 pb-1 pt-0.5" : "px-2.5 pb-2.5 pt-1",
           highlighted && "bg-ring/5",
         )}

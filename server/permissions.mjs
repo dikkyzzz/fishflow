@@ -65,17 +65,21 @@ export function canSetMemberRole(actorRole, nextRole) {
 }
 
 export function canStaffTouchTask(userId, task) {
-  return !task.assigneeId || task.assigneeId === userId;
+  void userId;
+  return !task.assigneeId;
 }
 
 export function canMoveTaskToStatus(role, userId, task, nextStatus, requireDoneApproval) {
+  void userId;
   if (role === "viewer") return false;
   if (role === "owner" || role === "lead") return true;
   if (role === "staff") {
+    // Tasks with an assigned PIC are comment-only for staff (including the PIC themselves).
+    if (task.assigneeId) return false;
     if (nextStatus !== task.status && nextStatus === "done" && requireDoneApproval) {
       return false;
     }
-    return canStaffTouchTask(userId, task);
+    return true;
   }
   return false;
 }
@@ -98,13 +102,15 @@ export function assertBoardOpAllowed({ role, userId, board, group, op, payload, 
   const assertCanMoveTask = (task, nextStatus) => {
     if (!task) return;
     if (role === "staff") {
+      if (task.assigneeId) {
+        throw new PermissionError(
+          "Tugas yang sudah memiliki PIC hanya dapat diberi komentar oleh Staf (termasuk PIC-nya sendiri). Perpindahan kolom dilakukan Pemilik atau Ketua Tim.",
+        );
+      }
       if (nextStatus !== task.status && nextStatus === "done" && requireDoneApproval) {
         throw new PermissionError(
           "Pemindahan tugas ke Selesai memerlukan persetujuan Ketua Tim atau Pemilik.",
         );
-      }
-      if (!canStaffTouchTask(userId, task)) {
-        throw new PermissionError("Staf hanya dapat memindahkan tugas yang menjadi PIC-nya atau belum memiliki PIC.");
       }
       return;
     }
@@ -156,9 +162,12 @@ export function assertBoardOpAllowed({ role, userId, board, group, op, payload, 
             "Staf tidak dapat mengubah judul, prioritas, tenggat, atau PIC. Tulis usulan Anda di catatan atau komentar.",
           );
         }
+        if (p.position !== undefined && p.position !== prev.position && prev.assigneeId) {
+          throw new PermissionError("Staf tidak dapat mengubah urutan kartu tugas yang sudah memiliki PIC.");
+        }
         if (p.description !== undefined && p.description !== prev.description) {
-          if (!canStaffTouchTask(userId, prev) && prev.createdById !== userId) {
-            throw new PermissionError("Staf hanya dapat mengubah catatan pada tugasnya sendiri. Gunakan komentar untuk memberi masukan.");
+          if (!canStaffTouchTask(userId, prev)) {
+            throw new PermissionError("Tugas yang sudah memiliki PIC bersifat komentar saja bagi Staf. Gunakan kolom komentar untuk memberi masukan.");
           }
         }
       }
@@ -187,6 +196,7 @@ export function assertBoardOpAllowed({ role, userId, board, group, op, payload, 
     case "tasks.batchMove": {
       assertNotViewer();
       const updates = Array.isArray(payload?.updates) ? payload.updates : [];
+      const mainId = payload?.main && typeof payload.main.id === "string" ? payload.main.id : null;
       for (const u of updates) {
         const prev = findTask(String(u?.id || ""));
         if (!prev) continue;
@@ -196,6 +206,14 @@ export function assertBoardOpAllowed({ role, userId, board, group, op, payload, 
             throw new Error("Status tugas tidak valid");
           }
           assertCanMoveTask(prev, nextStatus);
+          continue;
+        }
+        // Staff reordering inside a column must not drag-assign position changes onto assigned PIC cards.
+        if (role === "staff" && prev.assigneeId) {
+          if (u.position !== undefined && u.position !== prev.position) {
+            if (mainId && u.id === mainId) assertCanMoveTask(prev, nextStatus);
+            else throw new PermissionError("Staf tidak dapat mengubah posisi kartu tugas yang sudah memiliki PIC.");
+          }
         }
       }
       return;
