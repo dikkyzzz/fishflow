@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>FishFlow — Papan Kanban Desktop untuk Windows</title>
-  <meta name="description" content="FishFlow adalah aplikasi Kanban desktop untuk Windows. Atur tugas sendiri secara offline tanpa login, atau kolaborasi lewat Grup Cloud dengan 4 peran, PIC, komentar progres, bukti penyelesaian wajib, dan chat real-time.">
+  <meta name="description" content="FishFlow adalah aplikasi Kanban untuk Windows, web, dan HP. Papan pribadi tersinkron di cloud lewat login Google, atau kolaborasi lewat Grup Cloud dengan 4 peran, PIC, komentar progres, bukti penyelesaian wajib, dan chat real-time.">
   <meta name="theme-color" content="#f4f2ec">
   <link rel="canonical" href="https://realfish.biz.id/">
   <link rel="icon" href="/assets/favicon.ico" sizes="any">
@@ -15,7 +15,7 @@
   <meta property="og:type" content="website">
   <meta property="og:locale" content="id_ID">
   <meta property="og:title" content="FishFlow — Papan Kanban Desktop untuk Windows">
-  <meta property="og:description" content="Papan pribadi offline tanpa login, atau papan tim lewat Grup Cloud. Gratis untuk Windows 10 &amp; 11.">
+  <meta property="og:description" content="Papan pribadi tersinkron di cloud lewat login Google, plus papan tim lewat Grup Cloud. Gratis untuk Windows 10 &amp; 11, web, dan HP.">
   <meta property="og:url" content="https://realfish.biz.id/">
   <meta property="og:image" content="https://realfish.biz.id/assets/icon-512.png">
   <meta name="twitter:card" content="summary">
@@ -28,8 +28,8 @@
     "operatingSystem": "Windows 10, Windows 11",
     "applicationCategory": "BusinessApplication",
     "applicationSubCategory": "Kanban and Task Management",
-    "description": "Aplikasi Kanban desktop untuk Windows dengan Papan Pribadi offline dan Grup Cloud berbasis 4 peran anggota.",
-    "softwareVersion": "1.3.0",
+    "description": "Aplikasi Kanban untuk Windows, web, dan HP dengan Papan Pribadi Cloud serta Grup Cloud berbasis 4 peran anggota.",
+    "softwareVersion": "1.6.0",
     "url": "https://realfish.biz.id/",
     "downloadUrl": "https://github.com/dikkyzzz/fishflow/releases/latest",
     "image": "https://realfish.biz.id/assets/icon-512.png",
@@ -122,7 +122,7 @@
           <div class="kicker">Aplikasi desktop · Windows 10 &amp; 11</div>
           <h1>Pekerjaan berat jadi <span class="accent">mengalir.</span></h1>
           <p class="hero-lede">
-            FishFlow adalah papan Kanban native untuk Windows. Susun tugas pribadi secara offline tanpa akun, atau buka satu papan bersama tim dengan aturan izin yang jelas.
+            FishFlow adalah papan Kanban native untuk Windows dengan versi web dan PWA di HP. Papan pribadi Anda tersinkron di cloud, dan papan tim punya aturan izin yang jelas.
           </p>
           <div class="hero-cta">
             <a class="btn btn-primary" href="https://github.com/dikkyzzz/fishflow/releases/latest" rel="noopener">
@@ -145,12 +145,12 @@
 
           <ul class="hero-facts">
             <li>
-              <span class="f-val">Tanpa login</span>
-              <span class="f-lbl">Untuk Papan Pribadi offline</span>
+              <span class="f-val">Login Google</span>
+              <span class="f-lbl">Papan Pribadi Cloud + Grup Cloud</span>
             </li>
             <li>
-              <span class="f-val">Login Google</span>
-              <span class="f-lbl">Hanya saat pakai Grup Cloud</span>
+              <span class="f-val">Tanpa login</span>
+              <span class="f-lbl">Mode offline di aplikasi Windows</span>
             </li>
             <li>
               <span class="f-val">4 peran terpisah</span>
@@ -225,29 +225,29 @@
             <span class="sec-label">Dua mode papan</span>
           </div>
           <div class="section-head-main">
-            <h2>Sendiri tanpa akun. Bersama tim saat dibutuhkan.</h2>
+            <h2>Sendiri di semua perangkat. Bersama tim saat dibutuhkan.</h2>
             <p class="section-sub">
-              Papan Pribadi dan Grup Cloud adalah dua ruang yang berdiri terpisah. Tugas pribadi Anda tidak otomatis terkirim ke server — hanya tugas yang sengaja Anda gabungkan atau buat di grup yang masuk ke papan bersama.
+              Sekali login, Anda otomatis mendapat satu Papan Pribadi di cloud yang bisa dibuka dari Windows, browser, maupun HP. Papan tim (Grup Cloud) tetap ruang terpisah — tugas pribadi Anda tidak pernah otomatis masuk ke papan bersama.
             </p>
           </div>
         </div>
 
         <div class="modes-grid">
           <article class="mode-panel">
-            <div class="mode-eyebrow">Mode 01 · Lokal di komputer</div>
-            <h3>Papan Pribadi</h3>
+            <div class="mode-eyebrow">Mode 01 · Milik Anda, tersinkron</div>
+            <h3>Papan Pribadi Cloud</h3>
             <p>
-              Buka aplikasi dan langsung bekerja. Tidak ada halaman pendaftaran, tidak ada akun yang wajib dibuat, dan bisa dipakai tanpa koneksi internet sama sekali.
+              Login dengan Google dan papan pribadi Anda langsung tersedia — di aplikasi Windows, di browser, dan di HP. Semua perubahan tersinkron real-time ke server FishFlow.
             </p>
             <dl class="spec-list">
-              <div><dt>Penyimpanan</dt><dd>SQLite lokal di <code>%APPDATA%\com.taskflow.app\taskflow.db</code></dd></div>
-              <div><dt>Login</dt><dd>Tidak memerlukan login sama sekali</dd></div>
-              <div><dt>Batasan peran</dt><dd>Tidak ada — Anda bebas mengatur semua tugas &amp; kolom</dd></div>
-              <div><dt>Yang disimpan</dt><dd>Tugas, urutan, kolom, catatan, prioritas, tenggat, komentar lokal, pengaturan aplikasi</dd></div>
-              <div><dt>Saat update aplikasi</dt><dd>Database lama tetap terbaca dan dibawa ke versi baru</dd></div>
+              <div><dt>Penyimpanan</dt><dd>Cloud FishFlow (realfish.biz.id) — ikut ke mana pun Anda login</dd></div>
+              <div><dt>Login</dt><dd>Sekali login Google, papan pribadi otomatis dibuatkan</dd></div>
+              <div><dt>Akses</dt><dd>Aplikasi Windows, web app, dan PWA di layar utama HP</dd></div>
+              <div><dt>Batasan peran</dt><dd>Tidak ada — papan selalu 100% milik Anda</dd></div>
+              <div><dt>Privasi</dt><dd>Tidak punya kode undangan — tidak bisa diakses orang lain, tidak bisa ditinggalkan atau dihapus</dd></div>
             </dl>
             <p class="mode-note">
-              Cocok untuk daftar tugas harian, rencana belajar, atau catatan kerja yang memang tidak ingin keluar dari PC Anda.
+              Pernah mencatat tugas di papan lokal offline? Buka <strong>Kelola Grup</strong> di papan pribadi cloud lalu pakai <strong>Gabungkan Task Lokal</strong> untuk memindahkannya sekali klik.
             </p>
           </article>
 
@@ -510,10 +510,10 @@
         <div class="personal-strip">
           <div>
             <h3>Papan Pribadi</h3>
-            <div class="mono-tag">role = null · akses penuh</div>
+            <div class="mono-tag">pemilik tunggal · akses penuh</div>
           </div>
           <p>
-            Tabel di atas hanya berlaku untuk <strong>Grup Cloud</strong>. Di Papan Pribadi, tidak ada peran dan tidak ada batasan izin — Anda bebas membuat, mengedit, menggeser, mengurutkan kolom, dan menghapus tugas tanpa batasan, karena datanya hanya milik Anda di komputer sendiri.
+            Tabel di atas hanya berlaku untuk <strong>Grup Cloud</strong>. Di Papan Pribadi — baik versi cloud maupun mode offline — tidak ada peran dan tidak ada batasan izin: Anda bebas membuat, mengedit, menggeser, mengurutkan kolom, dan menghapus tugas tanpa batasan, karena datanya hanya milik Anda.
           </p>
         </div>
 

@@ -46,8 +46,8 @@
   if (boardRoot) {
     var sampleModes = {
       personal: {
-        statusText: "Tersimpan di PC ini",
-        syncNote: "Offline · SQLite lokal",
+        statusText: "Live · Tersinkron",
+        syncNote: "Papan Pribadi Cloud · login Google",
         showFilter: false,
         columns: [
           {
@@ -132,7 +132,7 @@
         statusChip.textContent = mode.statusText;
       }
       if (colTitle) {
-        colTitle.textContent = activeMode === "personal" ? "Papan Pribadi — offline" : "Grup: Peluncuran Produk";
+        colTitle.textContent = activeMode === "personal" ? "Papan Pribadi — cloud" : "Grup: Peluncuran Produk";
       }
       if (filterBtn) {
         filterBtn.hidden = !mode.showFilter;
