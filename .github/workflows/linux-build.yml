@@ -1,0 +1,72 @@
+name: Build Linux
+
+# Builds the FishFlow desktop app for Linux (deb + AppImage + rpm).
+# Artifacts appear under the workflow run -> "fishflow-linux-x64".
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/linux-build.yml"
+      - "src/**"
+      - "src-tauri/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "vite.config.ts"
+      - "index.html"
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux build dependencies (WebKitGTK + AppIndicator)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            build-essential \
+            curl wget file \
+            libxdo-dev \
+            libssl-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libfuse2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install pnpm
+        run: npm install -g pnpm@9
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build Tauri Linux bundles
+        run: pnpm tauri build --bundles deb,appimage,rpm
+
+      - name: Collect artifacts
+        run: |
+          mkdir -p dist-linux
+          cp src-tauri/target/release/bundle/deb/*.deb dist-linux/ || true
+          cp src-tauri/target/release/bundle/appimage/*.AppImage dist-linux/ || true
+          cp src-tauri/target/release/bundle/rpm/*.rpm dist-linux/ || true
+          cp src-tauri/target/release/fishflow dist-linux/fishflow-linux-x64
+          ls -la dist-linux/
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: fishflow-linux-x64
+          path: dist-linux/*
+          if-no-files-found: error
