@@ -424,9 +424,10 @@ export function CollaborationPanel() {
                             aria-label={t("chat.reply")}
                             title={t("chat.reply")}
                             data-testid="chat-reply-button"
-                            className="rounded p-0.5 text-muted-foreground/60 opacity-60 transition-opacity hover:bg-accent hover:text-[#0284c7] hover:opacity-100 focus:opacity-100 cursor-pointer group-hover:opacity-100 dark:hover:text-[#38bdf8]"
+                            className="inline-flex items-center gap-0.5 rounded px-1 py-px -my-px text-[10px] text-muted-foreground/80 transition-colors hover:bg-accent hover:text-[#0284c7] focus-visible:outline-none focus-visible:text-[#0284c7] cursor-pointer dark:hover:text-[#38bdf8]"
                           >
-                            <Reply className="h-3 w-3" />
+                            <Reply className="h-3 w-3 shrink-0" />
+                            <span className="leading-none">{t("chat.reply")}</span>
                           </button>
                         </div>
                         <div
