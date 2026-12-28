@@ -1,4 +1,4 @@
-import { getDatabase } from "./client";
+import { getDatabase, isTauriRuntime } from "./client";
 import { DEFAULT_SETTINGS, type AppSettings } from "@/types";
 
 const SETTINGS_KEY = "app_settings";
@@ -42,6 +42,11 @@ function mergeSettings(raw: Partial<AppSettings> | null | undefined): AppSetting
 }
 
 export async function loadSettings(): Promise<AppSettings> {
+  if (!isTauriRuntime()) {
+    // Web: localStorage cache is the source of truth
+    const cached = readCachedSettings();
+    return cached;
+  }
   const db = await getDatabase();
   const rows = await db.select<Array<{ value: string }>>(
     "SELECT value FROM app_settings WHERE key = $1",
@@ -64,6 +69,7 @@ export async function loadSettings(): Promise<AppSettings> {
 
 export async function saveSettings(settings: AppSettings): Promise<void> {
   writeCachedSettings(settings);
+  if (!isTauriRuntime()) return; // Web: localStorage cache already written
   const db = await getDatabase();
   await db.execute("INSERT OR REPLACE INTO app_settings (key, value) VALUES ($1, $2)", [
     SETTINGS_KEY,

@@ -1,7 +1,12 @@
-"""Upload updated website HTML files to the production web VPS.
+"""Upload updated website HTML files + the web app build to the production web VPS.
 
 Reads host/user/password from env (FISHFLOW_VPS_HOST / FISHFLOW_VPS_USER /
 FISHFLOW_VPS_PASSWORD). Only touches /home/exmine/fishflow-web/html/*.
+
+Usage:
+  python scripts/upload_web_vps.py              # site pages + web app build (dist-web)
+  python scripts/upload_web_vps.py --site-only  # only website/*.html pages
+  python scripts/upload_web_vps.py --nginx      # also upload nginx.conf + test + reload
 """
 
 from __future__ import annotations
@@ -16,11 +21,29 @@ FILES = [
     (r"website\join.html", "/home/exmine/fishflow-web/html/join.html"),
 ]
 
+WEB_APP_DIR = r"dist-web"
+WEB_APP_REMOTE = "/home/exmine/fishflow-web/html/app"
+SKIP_DIRS = {".vite"}
+
+
+def collect_web_app_files(root: str) -> list[tuple[str, str]]:
+    """Return (absolute_local, relative_remote) pairs for every file in dist-web."""
+    out: list[tuple[str, str]] = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
+        for name in filenames:
+            local = os.path.join(dirpath, name)
+            rel = os.path.relpath(local, root).replace("\\", "/")
+            out.append((local, rel))
+    return out
+
 
 def main() -> int:
     host = os.environ["FISHFLOW_VPS_HOST"]
     user = os.environ["FISHFLOW_VPS_USER"]
     password = os.environ["FISHFLOW_VPS_PASSWORD"]
+    site_only = "--site-only" in sys.argv
+    with_nginx = "--nginx" in sys.argv
 
     ssh = paramiko.SSHClient()
     ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
@@ -32,6 +55,37 @@ def main() -> int:
             local = os.path.join(here, local_rel)
             sftp.put(local, remote)
             print(f"uploaded {local_rel} -> {remote}")
+
+        if not site_only:
+            web_root = os.path.join(here, WEB_APP_DIR)
+            if not os.path.isdir(web_root):
+                print(f"ERROR: {web_root} missing — run `pnpm build:web` first", file=sys.stderr)
+                return 1
+            # Ensure the target directory tree exists (sftp mkdir -p equivalent)
+            ssh.exec_command(f"mkdir -p {WEB_APP_REMOTE}/icons")[1].channel.recv_exit_status()
+            pairs = collect_web_app_files(web_root)
+            for local, rel in pairs:
+                remote = f"{WEB_APP_REMOTE}/{rel}"
+                parent = os.path.dirname(remote)
+                # cheap: ensure each needed subdir (icons/ + assets/) exists
+                if parent.startswith(WEB_APP_REMOTE):
+                    ssh.exec_command(f"mkdir -p '{parent}'")[1].channel.recv_exit_status()
+                sftp.put(local, remote)
+            print(f"uploaded {len(pairs)} web app files -> {WEB_APP_REMOTE}/")
+
+        if with_nginx:
+            local_nginx = os.path.join(here, r"deploy\web\nginx.conf")
+            sftp.put(local_nginx, "/home/exmine/fishflow-web/nginx.conf")
+            print("uploaded deploy/web/nginx.conf -> /home/exmine/fishflow-web/nginx.conf")
+            _, stdout, _ = ssh.exec_command("docker exec fishflow-web-site nginx -t 2>&1")
+            test_out = stdout.read().decode().strip()
+            print(f"nginx -t: {test_out}")
+            if "successful" not in test_out and "ok" not in test_out.lower():
+                print("ERROR: nginx config test failed — NOT reloading", file=sys.stderr)
+                return 1
+            ssh.exec_command("docker exec fishflow-web-site nginx -s reload")[1].channel.recv_exit_status()
+            print("nginx reloaded")
+
         sftp.close()
         # Sanity check: the live site must serve v1.4.2 links now.
         _, stdout, _ = ssh.exec_command("curl -s http://127.0.0.1:8088/ | grep -o 'v1\\.4\\.2' | head -1")
@@ -40,6 +94,10 @@ def main() -> int:
         _, stdout, _ = ssh.exec_command("curl -s http://127.0.0.1:8088/join | grep -o 'v1\\.4\\.2' | head -1")
         body = stdout.read().decode().strip()
         print(f"live check: first v1.4.2 occurrence on /join -> {body!r}")
+        if not site_only:
+            _, stdout, _ = ssh.exec_command("curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8088/app/")
+            code = stdout.read().decode().strip()
+            print(f"live check: /app/ HTTP status -> {code}")
     finally:
         ssh.close()
     print("WEB UPLOAD OK")

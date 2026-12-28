@@ -1,12 +1,14 @@
 {
   "name": "fishflow",
   "private": true,
-  "version": "1.4.2",
+  "version": "1.5.0",
   "description": "FishFlow — lightweight floating Kanban desktop widget with cloud groups",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:web": "tsc -b && vite build --config vite.config.web.ts",
+    "preview:web": "vite preview --config vite.config.web.ts --port 4173 --strictPort",
     "preview": "vite preview",
     "typecheck": "tsc -b --pretty false",
     "test": "vitest run",

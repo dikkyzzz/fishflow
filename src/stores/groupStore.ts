@@ -28,6 +28,7 @@ import {
   type BoardOpName,
 } from "@/cloud/syncBridge";
 import { useTaskStore } from "@/stores/taskStore";
+import { isWebRuntime } from "@/db/client";
 import { sortByPosition } from "@/lib/ordering";
 import { createId } from "@/lib/utils";
 import { getCurrentLanguage, t } from "@/i18n";
@@ -44,6 +45,8 @@ interface GroupStoreState {
   hydrated: boolean;
   serverUrl: string;
   googleClientId: string;
+  /** v1.5.0: Google OAuth "Web application" client id (web build only). */
+  googleWebClientId: string;
   serverReachable: boolean | null;
   oauthConfiguredOnServer: boolean;
 
@@ -594,6 +597,7 @@ export const useGroupStore = create<GroupStoreState>((set, get) => ({
   hydrated: false,
   serverUrl: "http://127.0.0.1:8787",
   googleClientId: "",
+  googleWebClientId: "",
   serverReachable: null,
   oauthConfiguredOnServer: false,
   user: null,
@@ -622,6 +626,7 @@ export const useGroupStore = create<GroupStoreState>((set, get) => ({
     set({
       serverUrl: prefs.serverUrl,
       googleClientId: prefs.googleClientId,
+      googleWebClientId: prefs.googleWebClientId,
     });
 
     // Try restoring session
@@ -667,6 +672,21 @@ export const useGroupStore = create<GroupStoreState>((set, get) => ({
       }
     }
 
+    // v1.5.0 web: the personal (offline SQLite) board does not exist in the browser,
+    // so land on the member's first group when no explicit last group was saved.
+    if (
+      isWebRuntime() &&
+      get().token &&
+      get().activeGroupId === PERSONAL_GROUP_ID &&
+      get().groups.length > 0
+    ) {
+      try {
+        await get().selectCloudGroup(get().groups[0].id);
+      } catch {
+        // keep the (hidden) personal placeholder; App shows the no-group notice
+      }
+    }
+
     set({ hydrated: true });
 
     // Resume a deep-link auto-join that arrived before stored session finished hydrating
@@ -684,7 +704,11 @@ export const useGroupStore = create<GroupStoreState>((set, get) => ({
   setServerUrl: async (url) => {
     const clean = normalizeServerUrl(url) || "http://127.0.0.1:8787";
     set({ serverUrl: clean });
-    await saveCloudPrefs({ serverUrl: clean, googleClientId: get().googleClientId });
+    await saveCloudPrefs({
+      serverUrl: clean,
+      googleClientId: get().googleClientId,
+      googleWebClientId: get().googleWebClientId,
+    });
     await get().checkServerConnection();
     const token = get().token;
     if (token) {
@@ -701,8 +725,22 @@ export const useGroupStore = create<GroupStoreState>((set, get) => ({
 
   setGoogleClientId: async (clientId) => {
     const clean = clientId.trim();
+    if (isWebRuntime()) {
+      // On the web the manual override edits the "Web application" client id
+      set({ googleWebClientId: clean });
+      await saveCloudPrefs({
+        serverUrl: get().serverUrl,
+        googleClientId: get().googleClientId,
+        googleWebClientId: clean,
+      });
+      return;
+    }
     set({ googleClientId: clean });
-    await saveCloudPrefs({ serverUrl: get().serverUrl, googleClientId: clean });
+    await saveCloudPrefs({
+      serverUrl: get().serverUrl,
+      googleClientId: clean,
+      googleWebClientId: get().googleWebClientId,
+    });
   },
 
   checkServerConnection: async () => {
@@ -713,6 +751,7 @@ export const useGroupStore = create<GroupStoreState>((set, get) => ({
         serverReachable: true,
         oauthConfiguredOnServer: cfg.oauthConfigured,
         googleClientId: cfg.googleClientId || get().googleClientId,
+        googleWebClientId: cfg.googleWebClientId || get().googleWebClientId,
       });
       return true;
     } catch {
@@ -725,7 +764,8 @@ export const useGroupStore = create<GroupStoreState>((set, get) => ({
     if (get().signingIn) return false;
     set({ signingIn: true });
     try {
-      let clientId = get().googleClientId.trim();
+      // v1.5.0 web: use the "Web application" OAuth client; desktop keeps the loopback client
+      let clientId = (isWebRuntime() ? get().googleWebClientId : get().googleClientId).trim();
       // Check server config if not provided locally
       if (!clientId) {
         const reachable = await get().checkServerConnection();
@@ -733,7 +773,7 @@ export const useGroupStore = create<GroupStoreState>((set, get) => ({
           toast.error(t("auth.loginFailed"), { description: t("auth.serverUnreachable") });
           return false;
         }
-        clientId = get().googleClientId.trim();
+        clientId = (isWebRuntime() ? get().googleWebClientId : get().googleClientId).trim();
       }
       if (!clientId) {
         toast.error(t("auth.googleClientId"), {
@@ -757,7 +797,11 @@ export const useGroupStore = create<GroupStoreState>((set, get) => ({
       }
       setSessionWithContext(set, { token, signingIn: false, authDialogOpen: false }, user);
       await saveStoredSession({ token, user, serverUrl });
-      await saveCloudPrefs({ serverUrl, googleClientId: clientId });
+      await saveCloudPrefs({
+        serverUrl,
+        googleClientId: clientId,
+        googleWebClientId: get().googleWebClientId,
+      });
       toast.success(`${t("auth.loginSuccess")} — ${user.name}`);
       await get().refreshGroups();
 

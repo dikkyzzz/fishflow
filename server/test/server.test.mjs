@@ -848,7 +848,7 @@ test("v1.3.0 Mandatory Completion Proof: atomic task.complete, proof files ACL, 
   const viewer = await loginAs("proof-viewer", "Pengamat Bukti");
 
   const healthVersion = String((await api("GET", "/health")).body.version);
-  assert.ok(["1.3.", "1.4."].some((p) => healthVersion.startsWith(p)), `server /health version must be 1.3.x or 1.4.x, got ${healthVersion}`);
+  assert.ok(["1.3.", "1.4.", "1.5."].some((p) => healthVersion.startsWith(p)), `server /health version must be 1.3.x/1.4.x/1.5.x, got ${healthVersion}`);
 
   const created = await api("POST", "/groups", owner.token, { name: "Tim Bukti Wajib" });
   assert.equal(created.status, 201);
@@ -1307,4 +1307,126 @@ test("Multi-PIC (2+ assignees) and atomic task.claim: first claimant wins, race 
   const before = (await api("GET", `/groups/${groupId}/board`, owner.token)).body;
   const mpTwoBefore = before.tasks.find((t) => t.id === "mp-two");
   assert.equal(mpTwoBefore.claimedById ?? null, null, "Unassigned task has no claim proof");
+});
+
+test("v1.5.0 web OAuth client: /config exposes googleWebClientId and web code exchange uses GOOGLE_WEB_CLIENT_SECRET", async () => {
+  const WEB_CLIENT_ID = "999888-web-client.apps.googleusercontent.com";
+  const WEB_CLIENT_SECRET = "GOCSPX-web-secret-test";
+  let sawSecret = null;
+  let sawClientId = null;
+  let sawRedirectUri = null;
+  // Google auth codes are single-use: the second exchange attempt must fail.
+  let webCodeUsed = false;
+
+  // Dedicated mock Google token endpoint that issues tokens for the WEB client id
+  const webMock = http.createServer(async (req, res) => {
+    if (req.url === "/jwks") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      const jwk = googleKeys.publicKey.export({ format: "jwk" });
+      jwk.kid = KID;
+      jwk.alg = "RS256";
+      jwk.use = "sig";
+      return res.end(JSON.stringify({ keys: [jwk] }));
+    }
+    if (req.url === "/token" && req.method === "POST") {
+      const chunks = [];
+      for await (const c of req) chunks.push(c);
+      const params = new URLSearchParams(Buffer.concat(chunks).toString());
+      sawSecret = params.get("client_secret");
+      sawClientId = params.get("client_id");
+      sawRedirectUri = params.get("redirect_uri");
+      if (
+        params.get("code") !== "web-auth-code" ||
+        params.get("code_verifier") !== "web-verifier-456" ||
+        webCodeUsed
+      ) {
+        res.writeHead(400, { "Content-Type": "application/json" });
+        return res.end(JSON.stringify({ error: "invalid_grant" }));
+      }
+      webCodeUsed = true;
+      res.writeHead(200, { "Content-Type": "application/json" });
+      return res.end(JSON.stringify({
+        id_token: signGoogleToken({
+          aud: WEB_CLIENT_ID,
+          sub: "google-web-user",
+          email: "webuser@gmail.com",
+          name: "Pengguna Web",
+        }),
+      }));
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  await new Promise((r) => webMock.listen(0, "127.0.0.1", r));
+  const webMockUrl = `http://127.0.0.1:${webMock.address().port}`;
+
+  let webServer;
+  try {
+    webServer = createTaskFlowServer({
+      port: 0,
+      host: "127.0.0.1",
+      dbPath: ":memory:",
+      googleClientId: CLIENT_ID,
+      googleWebClientId: WEB_CLIENT_ID,
+      googleWebClientSecret: WEB_CLIENT_SECRET,
+      googleJwksUrl: `${webMockUrl}/jwks`,
+      googleAuthUrl: `${webMockUrl}/token`,
+    });
+    const port = await webServer.listen();
+    const webBase = `http://127.0.0.1:${port}`;
+
+    // /config exposes the web client id for the web build
+    const cfgRes = await fetch(`${webBase}/config`);
+    const cfg = await cfgRes.json();
+    assert.equal(cfg.googleWebClientId, WEB_CLIENT_ID);
+    assert.equal(cfg.googleClientId, CLIENT_ID);
+    assert.equal(cfg.oauthConfigured, true);
+
+    // Web code+PKCE exchange: server must attach the WEB client secret + redirect_uri
+    const loginRes = await fetch(`${webBase}/auth/google`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        code: "web-auth-code",
+        codeVerifier: "web-verifier-456",
+        redirectUri: "https://realfish.biz.id/app/auth/callback",
+        clientId: WEB_CLIENT_ID,
+      }),
+    });
+    if (loginRes.status !== 200) {
+      assert.fail(`web login must succeed: ${await loginRes.text()}`);
+    }
+    const login = await loginRes.json();
+    assert.ok(login.token);
+    assert.equal(login.user.email, "webuser@gmail.com");
+    assert.equal(sawSecret, WEB_CLIENT_SECRET, "token exchange must carry the web client_secret");
+    assert.equal(sawClientId, WEB_CLIENT_ID, "token exchange must carry the web client_id");
+    assert.equal(sawRedirectUri, "https://realfish.biz.id/app/auth/callback");
+
+    // The issued session is a normal FishFlow session
+    const meRes = await fetch(`${webBase}/auth/me`, {
+      headers: { Authorization: `Bearer ${login.token}` },
+    });
+    assert.equal(meRes.status, 200);
+    const me = await meRes.json();
+    assert.equal(me.user.email, "webuser@gmail.com");
+
+    // Desktop path still works on the same server: no secret for the public client is required
+    const desktopRes = await fetch(`${webBase}/auth/google`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        code: "web-auth-code",
+        codeVerifier: "web-verifier-456",
+        redirectUri: "http://127.0.0.1:0/oauth-callback",
+        clientId: CLIENT_ID,
+      }),
+    });
+    assert.equal(desktopRes.status, 401, "web auth code must not be reusable for another client_id");
+  } finally {
+    // close() is promise-based (NOT callback-based) — awaiting the promise
+    // directly; wrapping it in `new Promise((r) => server.close(r))` would hang.
+    await webServer?.close();
+    await new Promise((r) => webMock.close(r));
+  }
 });

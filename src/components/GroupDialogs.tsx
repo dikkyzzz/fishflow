@@ -23,6 +23,8 @@ import {
   canViewMainCode,
 } from "@/lib/permissions";
 import { useGroupStore } from "@/stores/groupStore";
+import { isWebRuntime } from "@/db/client";
+import { storePendingJoinCode } from "@/web/bootState";
 import { useI18n } from "@/i18n";
 import { Avatar } from "@/components/Avatar";
 import { RoleBadge } from "@/components/RoleBadge";
@@ -178,6 +180,9 @@ export function JoinGroupDialog() {
     if (cleanCode.length < 4 || busy) return;
     if (!token) {
       useGroupStore.setState({ joinCodePrefill: cleanCode, joinGroupOpen: true });
+      // Web: the Google OAuth redirect reloads the page — stash the typed code
+      // so the join panel can be restored after coming back.
+      if (isWebRuntime()) storePendingJoinCode(cleanCode);
       setAuthDialogOpen(true);
       toast.info(t("group.loginFirstForInvite"));
       return;

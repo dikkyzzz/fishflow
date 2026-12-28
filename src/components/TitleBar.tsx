@@ -222,27 +222,29 @@ export function TitleBar() {
 
           <div className={cn("h-5 w-px bg-border", veryNarrow ? "mx-0.5" : "mx-1")} />
 
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant={alwaysOnTop ? "secondary" : "ghost"}
-                size="icon-sm"
-                onClick={() => void toggleAlwaysOnTop()}
-                aria-pressed={alwaysOnTop}
-                aria-label="Always on Top"
-                className={cn(
-                  "rounded-lg",
-                  veryNarrow ? "h-7 w-7" : "h-8 w-8",
-                  alwaysOnTop && "bg-accent text-foreground ring-1 ring-border",
-                )}
-              >
-                <Pin className={cn("h-3.5 w-3.5", alwaysOnTop && "fill-current rotate-45")} />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent side="bottom">
-              {alwaysOnTop ? t("titleBar.alwaysOnTopOn") : t("titleBar.alwaysOnTopOff")}
-            </TooltipContent>
-          </Tooltip>
+          {tauri && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant={alwaysOnTop ? "secondary" : "ghost"}
+                  size="icon-sm"
+                  onClick={() => void toggleAlwaysOnTop()}
+                  aria-pressed={alwaysOnTop}
+                  aria-label="Always on Top"
+                  className={cn(
+                    "rounded-lg",
+                    veryNarrow ? "h-7 w-7" : "h-8 w-8",
+                    alwaysOnTop && "bg-accent text-foreground ring-1 ring-border",
+                  )}
+                >
+                  <Pin className={cn("h-3.5 w-3.5", alwaysOnTop && "fill-current rotate-45")} />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">
+                {alwaysOnTop ? t("titleBar.alwaysOnTopOn") : t("titleBar.alwaysOnTopOff")}
+              </TooltipContent>
+            </Tooltip>
+          )}
 
           <Tooltip>
             <TooltipTrigger asChild>

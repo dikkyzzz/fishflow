@@ -1,5 +1,6 @@
 import { Check, ChevronDown, Cloud, Laptop, Plus, Settings2, UserPlus, Users } from "lucide-react";
 import { PERSONAL_GROUP_ID } from "@/types";
+import { isWebRuntime } from "@/db/client";
 import { useGroupStore } from "@/stores/groupStore";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/i18n";
@@ -16,6 +17,7 @@ import {
 
 export function GroupSwitcher({ compact = false, tiny = false }: { compact?: boolean; tiny?: boolean }) {
   const { t, lang } = useI18n();
+  const webRuntime = isWebRuntime();
   const user = useGroupStore((s) => s.user);
   const groups = useGroupStore((s) => s.groups);
   const activeGroupId = useGroupStore((s) => s.activeGroupId);
@@ -84,22 +86,24 @@ export function GroupSwitcher({ compact = false, tiny = false }: { compact?: boo
 
       <DropdownMenuContent align="start" className="w-72">
         <DropdownMenuLabel className="text-[11px]">{t("group.switchGroup")}</DropdownMenuLabel>
-        <DropdownMenuItem
-          onSelect={() => void selectPersonalBoard()}
-          className="flex items-center justify-between gap-2"
-          data-testid="group-item-personal"
-        >
-          <span className="flex items-center gap-2 min-w-0">
-            <Laptop className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-            <span className="flex flex-col min-w-0">
-              <span className="truncate font-medium">{t("group.personal")}</span>
-              <span className="truncate text-[10px] font-normal text-muted-foreground">
-                {t("group.personalDesc")}
+        {!webRuntime && (
+          <DropdownMenuItem
+            onSelect={() => void selectPersonalBoard()}
+            className="flex items-center justify-between gap-2"
+            data-testid="group-item-personal"
+          >
+            <span className="flex items-center gap-2 min-w-0">
+              <Laptop className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+              <span className="flex flex-col min-w-0">
+                <span className="truncate font-medium">{t("group.personal")}</span>
+                <span className="truncate text-[10px] font-normal text-muted-foreground">
+                  {t("group.personalDesc")}
+                </span>
               </span>
             </span>
-          </span>
-          {activeGroupId === PERSONAL_GROUP_ID && <Check className="h-3.5 w-3.5 shrink-0" />}
-        </DropdownMenuItem>
+            {activeGroupId === PERSONAL_GROUP_ID && <Check className="h-3.5 w-3.5 shrink-0" />}
+          </DropdownMenuItem>
+        )}
 
         <DropdownMenuSeparator />
         <DropdownMenuLabel className="text-[11px]">{t("group.cloudGroups")}</DropdownMenuLabel>

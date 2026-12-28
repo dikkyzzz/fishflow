@@ -335,6 +335,27 @@ export const id = {
     serverProvidedClientId: "Server cloud sudah menyediakan GOOGLE_CLIENT_ID.",
     emptyGroupsHint: "Belum tergabung di grup mana pun.",
   },
+  web: {
+    welcomeTitle: "FishFlow Web",
+    welcomeSubtitle: "Papan kanban tim FishFlow langsung dari browser — real-time, tanpa instal.",
+    welcomeHint:
+      "Versi web tersambung ke server cloud yang sama dengan aplikasi desktop. Papan pribadi (offline) tersedia di aplikasi desktop FishFlow.",
+    joinWithCode: "Gabung dengan Kode",
+    noGroupTitle: "Belum tergabung ke grup",
+    noGroupDesc:
+      "Buat grup baru untuk timmu, atau gabung memakai kode undangan dari rekan kerjamu.",
+    noGroupCreate: "Buat Grup Baru",
+    desktopHint: "Papan pribadi (offline) hanya tersedia di aplikasi desktop FishFlow.",
+    localModeHint:
+      "Masuk dengan akun Google untuk berkolaborasi di papan grup secara real-time dari browser.",
+    clientIdDesc:
+      "Terisi otomatis dari server (GOOGLE_WEB_CLIENT_ID). Jika belum, tempel Client ID OAuth tipe 'Web application' di sini.",
+    guideStep1: "1. Buka Google Cloud Console → APIs & Services → Credentials.",
+    guideStep2:
+      "2. Create Credentials → OAuth client ID → Application type: Web application.",
+    guideStep3:
+      "3. Tambahkan Authorized redirect URI: https://realfish.biz.id/app/auth/callback, lalu set GOOGLE_WEB_CLIENT_ID (+ GOOGLE_WEB_CLIENT_SECRET) di server.",
+  },
   group: {
     personal: "Pribadi (Lokal)",
     personalDesc: "Papan pribadi offline di perangkat ini",
@@ -935,6 +956,26 @@ export const en: Messages = {
       "Cloud server is unreachable. Start it with `pnpm server:start` or check your cloud server URL.",
     serverProvidedClientId: "The cloud server already provides GOOGLE_CLIENT_ID.",
     emptyGroupsHint: "You haven't joined any groups yet.",
+  },
+  web: {
+    welcomeTitle: "FishFlow Web",
+    welcomeSubtitle: "Your team's FishFlow kanban board right in the browser — real-time, no install.",
+    welcomeHint:
+      "The web version connects to the same cloud server as the desktop app. The offline personal board lives in the FishFlow desktop app.",
+    joinWithCode: "Join with a Code",
+    noGroupTitle: "Not a member of any group yet",
+    noGroupDesc: "Create a group for your team, or join using an invite code from a teammate.",
+    noGroupCreate: "Create a Group",
+    desktopHint: "The offline personal board is only available in the FishFlow desktop app.",
+    localModeHint:
+      "Sign in with your Google account to collaborate on group boards in real time from your browser.",
+    clientIdDesc:
+      "Filled automatically from the server (GOOGLE_WEB_CLIENT_ID). If not set yet, paste a 'Web application' OAuth Client ID here.",
+    guideStep1: "1. Open Google Cloud Console → APIs & Services → Credentials.",
+    guideStep2:
+      "2. Create Credentials → OAuth client ID → Application type: Web application.",
+    guideStep3:
+      "3. Add the authorized redirect URI https://realfish.biz.id/app/auth/callback, then set GOOGLE_WEB_CLIENT_ID (+ GOOGLE_WEB_CLIENT_SECRET) on the server.",
   },
   group: {
     personal: "Personal (Local)",

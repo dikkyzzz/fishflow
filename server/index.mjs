@@ -59,6 +59,13 @@ export function createTaskFlowServer(options = {}) {
     process.env.TASKFLOW_SERVER_DB ??
     path.resolve(process.cwd(), "data", "taskflow-server.db");
   const googleClientId = options.googleClientId ?? process.env.GOOGLE_CLIENT_ID ?? "";
+  // v1.5.0: second OAuth client for the web build (browser redirect flow). A
+  // "Web application" client requires a client_secret at the token exchange,
+  // which this trusted server holds — the web client itself stays secret-less.
+  const googleWebClientId =
+    options.googleWebClientId ?? process.env.GOOGLE_WEB_CLIENT_ID ?? "";
+  const googleWebClientSecret =
+    options.googleWebClientSecret ?? process.env.GOOGLE_WEB_CLIENT_SECRET ?? "";
   const googleAuthUrl =
     options.googleAuthUrl ?? process.env.GOOGLE_AUTH_URL ?? "https://oauth2.googleapis.com/token";
   const googleJwksUrl =
@@ -159,13 +166,16 @@ export function createTaskFlowServer(options = {}) {
     if (!["https://accounts.google.com", "accounts.google.com"].includes(payload.iss)) {
       throw new Error("Penerbit (issuer) token bukan Google");
     }
-    const effectiveClientId = googleClientId || clientIdOverride;
-    if (!effectiveClientId) {
+    // Accept tokens issued to any of the configured OAuth clients (desktop
+    // GOOGLE_CLIENT_ID and/or web GOOGLE_WEB_CLIENT_ID), or the client the
+    // caller declared when the server has none configured (self-host mode).
+    const allowedClientIds = [googleClientId, googleWebClientId, clientIdOverride].filter(Boolean);
+    if (allowedClientIds.length === 0) {
       throw new Error("GOOGLE_CLIENT_ID belum dikonfigurasi di server maupun di aplikasi");
     }
     const audOk = Array.isArray(payload.aud)
-      ? payload.aud.includes(effectiveClientId)
-      : payload.aud === effectiveClientId;
+      ? payload.aud.some((a) => allowedClientIds.includes(a))
+      : allowedClientIds.includes(payload.aud);
     if (!audOk) throw new Error("Token Google tidak sesuai dengan OAuth Client ID aplikasi ini");
     if (payload.email_verified === false) throw new Error("Email Google belum diverifikasi");
     if (!payload.sub) throw new Error("Token Google tidak memiliki subjek pengguna");
@@ -1062,12 +1072,13 @@ export function createTaskFlowServer(options = {}) {
 
       // Public endpoints
       if (method === "GET" && pathname === "/health") {
-        return sendHttp(res, 200, { ok: true, service: "fishflow-cloud", version: "1.4.2", time: nowIso() });
+        return sendHttp(res, 200, { ok: true, service: "fishflow-cloud", version: "1.5.0", time: nowIso() });
       }
       if (method === "GET" && pathname === "/config") {
         return sendHttp(res, 200, {
           googleClientId: googleClientId || "",
-          oauthConfigured: Boolean(googleClientId),
+          googleWebClientId: googleWebClientId || "",
+          oauthConfigured: Boolean(googleClientId || googleWebClientId),
         });
       }
 
@@ -1075,14 +1086,20 @@ export function createTaskFlowServer(options = {}) {
         if (!rateLimitHttp(req, res, "auth", rateLimitConfig.auth)) return;
         const body = await readJsonBody(req);
         let idToken = body.idToken;
-        const effectiveClientId = googleClientId || String(body.clientId || "").trim();
+        const requestedClientId = String(body.clientId || "").trim();
+        // The app always knows which OAuth client issued its code — prefer it,
+        // then fall back to the desktop client, then the web client.
+        const effectiveClientId = requestedClientId || googleClientId || googleWebClientId;
 
         if (!idToken && body.code && body.codeVerifier) {
           if (!effectiveClientId) {
             return sendHttp(res, 400, { error: "Google OAuth Client ID belum diisi di server atau aplikasi" });
           }
-          const clientSecret =
-            options.googleClientSecret ?? process.env.GOOGLE_CLIENT_SECRET ?? "";
+          // Pick the client_secret matching the client that owns the code
+          let clientSecret = options.googleClientSecret ?? process.env.GOOGLE_CLIENT_SECRET ?? "";
+          if (googleWebClientId && requestedClientId === googleWebClientId) {
+            clientSecret = googleWebClientSecret || clientSecret;
+          }
           const params = new URLSearchParams({
             code: body.code,
             client_id: effectiveClientId,
@@ -1109,7 +1126,7 @@ export function createTaskFlowServer(options = {}) {
           return sendHttp(res, 400, { error: "Token Google (idToken) atau kode OAuth wajib disertakan" });
         }
 
-        const info = await verifyGoogleIdToken(idToken, String(body.clientId || "").trim());
+        const info = await verifyGoogleIdToken(idToken, requestedClientId);
         const user = upsertUser(info);
         const token = createSession(user.id);
         return sendHttp(res, 200, { token, user });

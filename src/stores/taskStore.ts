@@ -13,7 +13,7 @@ import type {
   UpdateTaskInput,
 } from "@/types";
 import { DEFAULT_COLUMNS } from "@/types";
-import { ensureSeedData } from "@/db/client";
+import { ensureSeedData, isWebRuntime } from "@/db/client";
 import { loadColumns, updateColumnPosition, updateColumnTitle } from "@/db/columns";
 import { deleteTaskRow, insertLocalProofFiles, insertTask, loadTasks, updateTaskRow } from "@/db/tasks";
 import {
@@ -151,6 +151,13 @@ export const useTaskStore = create<TaskStoreState>((set, get) => {
   hydrate: async () => {
     // If currently viewing a cloud group, do not overwrite in-memory cloud board with local SQLite
     if (isCloudBoardActive()) return;
+    // Web runtime has no local SQLite: personal board is desktop-only. The web UI
+    // never renders the personal board (login gate / cloud groups instead), but the
+    // store still needs a valid hydrated state with the default columns.
+    if (isWebRuntime()) {
+      set({ tasks: [], columns: DEFAULT_COLUMNS, localLogs: [], hydrated: true, loading: false, error: null });
+      return;
+    }
     set({ loading: true, error: null });
     try {
       await ensureSeedData();
@@ -171,6 +178,7 @@ export const useTaskStore = create<TaskStoreState>((set, get) => {
 
   refresh: async () => {
     if (isCloudBoardActive()) return;
+    if (isWebRuntime()) return; // no local SQLite on the web
     try {
       const [tasks, columns] = await Promise.all([loadTasks(), loadColumns()]);
       set({
@@ -875,16 +883,21 @@ export const useTaskStore = create<TaskStoreState>((set, get) => {
   },
 
   loadLocalLogs: async () => {
+    if (isWebRuntime()) {
+      set({ localLogs: [] });
+      return;
+    }
     const logs = await loadLocalActivities(200);
     set({ localLogs: logs });
   },
 
   clearLocalLogs: async () => {
+    if (isWebRuntime()) return;
     await clearLocalActivities();
     set({ localLogs: [] });
   },
 
-  readLocalTasksDirect: async () => loadTasks(),
+  readLocalTasksDirect: async () => (isWebRuntime() ? [] : loadTasks()),
   readLocalColumnsDirect: async () => loadColumns(),
   };
 });

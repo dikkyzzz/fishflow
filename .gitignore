@@ -21,3 +21,4 @@ tsconfig.tsbuildinfo
 # local release artifact & harness temp
 fishflow-portable.exe
 opencode-test.json
+dist-web/

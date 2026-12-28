@@ -130,7 +130,7 @@ def run():
         )
         H.wait_until(
             "Cloud /health >= 1.4.0",
-            lambda: str(H.http_status(f"{server_url}/health")[1].get("version", "")).startswith("1.4."),
+            lambda: str(H.http_status(f"{server_url}/health")[1].get("version", "")).startswith(("1.4.", "1.5.")),
             timeout=15,
         )
         print(f"   OK: local cloud server version {H.http_status(f'{server_url}/health')[1].get('version')}")

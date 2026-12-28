@@ -71,6 +71,8 @@ export function toWebSocketUrl(baseUrl: string, token: string): string {
 
 export interface ServerConfig {
   googleClientId: string;
+  /** v1.5.0: "Web application" OAuth client id served for the web build. */
+  googleWebClientId?: string;
   oauthConfigured: boolean;
 }
 

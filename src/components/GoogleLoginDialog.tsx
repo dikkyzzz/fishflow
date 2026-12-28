@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { CheckCircle2, Cloud, HelpCircle, Loader2, LogIn, LogOut, RefreshCw, XCircle } from "lucide-react";
 import { useGroupStore } from "@/stores/groupStore";
+import { isWebRuntime } from "@/db/client";
 import { useI18n } from "@/i18n";
 import { Avatar } from "@/components/Avatar";
 import {
@@ -17,10 +18,12 @@ import { Separator } from "@/components/ui/separator";
 
 export function GoogleLoginDialog() {
   const { t } = useI18n();
+  const webRuntime = isWebRuntime();
   const open = useGroupStore((s) => s.authDialogOpen);
   const setOpen = useGroupStore((s) => s.setAuthDialogOpen);
   const serverUrl = useGroupStore((s) => s.serverUrl);
   const googleClientId = useGroupStore((s) => s.googleClientId);
+  const googleWebClientId = useGroupStore((s) => s.googleWebClientId);
   const serverReachable = useGroupStore((s) => s.serverReachable);
   const oauthConfiguredOnServer = useGroupStore((s) => s.oauthConfiguredOnServer);
   const user = useGroupStore((s) => s.user);
@@ -34,19 +37,20 @@ export function GoogleLoginDialog() {
   const signOut = useGroupStore((s) => s.signOut);
 
   const [urlDraft, setUrlDraft] = useState(serverUrl);
-  const [clientDraft, setClientDraft] = useState(googleClientId);
+  const [clientDraft, setClientDraft] = useState(webRuntime ? googleWebClientId : googleClientId);
   const [showGuide, setShowGuide] = useState(false);
   const [savingUrl, setSavingUrl] = useState(false);
 
   useEffect(() => {
     if (open) {
       setUrlDraft(serverUrl);
-      setClientDraft(googleClientId);
+      setClientDraft(webRuntime ? googleWebClientId : googleClientId);
       void checkServerConnection();
     }
-  }, [open, serverUrl, googleClientId, checkServerConnection]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, serverUrl, googleClientId, googleWebClientId, checkServerConnection]);
 
-  const effectiveClientId = clientDraft.trim() || googleClientId.trim();
+  const effectiveClientId = clientDraft.trim() || (webRuntime ? googleWebClientId : googleClientId).trim();
 
   const handleServerBlur = () => {
     const clean = urlDraft.trim().replace(/\/+$/, "");
@@ -61,7 +65,8 @@ export function GoogleLoginDialog() {
     if (cleanUrl && cleanUrl !== serverUrl) {
       await setServerUrl(cleanUrl);
     }
-    if (clientDraft.trim() && clientDraft.trim() !== googleClientId) {
+    const currentClientId = webRuntime ? googleWebClientId : googleClientId;
+    if (clientDraft.trim() && clientDraft.trim() !== currentClientId) {
       await setGoogleClientId(clientDraft.trim());
     }
     await signInWithGoogle();
@@ -101,7 +106,9 @@ export function GoogleLoginDialog() {
         ) : (
           <div className="space-y-3">
             <div className="rounded-xl border border-border bg-muted/40 p-4 space-y-3">
-              <p className="text-xs text-muted-foreground">{t("auth.localModeHint")}</p>
+              <p className="text-xs text-muted-foreground">
+                {webRuntime ? t("web.localModeHint") : t("auth.localModeHint")}
+              </p>
               <Button
                 type="button"
                 onClick={() => void handleSignIn()}
@@ -139,7 +146,10 @@ export function GoogleLoginDialog() {
                 value={clientDraft}
                 onChange={(e) => setClientDraft(e.target.value)}
                 onBlur={() => {
-                  if (clientDraft.trim() !== googleClientId) {
+                  const current = webRuntime
+                    ? useGroupStore.getState().googleWebClientId
+                    : googleClientId;
+                  if (clientDraft.trim() !== current) {
                     void setGoogleClientId(clientDraft);
                   }
                 }}
@@ -151,7 +161,9 @@ export function GoogleLoginDialog() {
                 <p className="text-[11px] text-muted-foreground leading-relaxed">
                   {oauthConfiguredOnServer && !clientDraft
                     ? t("auth.serverProvidedClientId")
-                    : t("auth.googleClientIdDesc")}
+                    : webRuntime
+                      ? t("web.clientIdDesc")
+                      : t("auth.googleClientIdDesc")}
                 </p>
               </div>
               <button
@@ -163,10 +175,20 @@ export function GoogleLoginDialog() {
               </button>
               {showGuide && (
                 <div className="rounded-lg border border-border bg-muted/40 p-3 space-y-1 text-[11px] text-muted-foreground leading-relaxed">
-                  <p>{t("auth.guideStep1")}</p>
-                  <p>{t("auth.guideStep2")}</p>
-                  <p>{t("auth.guideStep3")}</p>
-                  <p>{t("auth.guideStep4")}</p>
+                  {webRuntime ? (
+                    <>
+                      <p>{t("web.guideStep1")}</p>
+                      <p>{t("web.guideStep2")}</p>
+                      <p>{t("web.guideStep3")}</p>
+                    </>
+                  ) : (
+                    <>
+                      <p>{t("auth.guideStep1")}</p>
+                      <p>{t("auth.guideStep2")}</p>
+                      <p>{t("auth.guideStep3")}</p>
+                      <p>{t("auth.guideStep4")}</p>
+                    </>
+                  )}
                 </div>
               )}
             </div>

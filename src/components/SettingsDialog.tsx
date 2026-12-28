@@ -18,7 +18,7 @@ import { useSettingsStore } from "@/stores/settingsStore";
 import { useTaskStore } from "@/stores/taskStore";
 import { useGroupStore } from "@/stores/groupStore";
 import { useTourStore } from "@/stores/tourStore";
-import { isTauriRuntime } from "@/db/client";
+import { isTauriRuntime, isWebRuntime } from "@/db/client";
 import {
   Dialog,
   DialogContent,
@@ -102,6 +102,7 @@ export function SettingsDialog() {
   };
 
   const isId = settings.language !== "en";
+  const webRuntime = isWebRuntime();
 
   return (
     <>
@@ -238,7 +239,9 @@ export function SettingsDialog() {
                   </div>
                 </div>
               ) : (
-                <p className="text-xs text-muted-foreground">{t("auth.localModeHint")}</p>
+                <p className="text-xs text-muted-foreground">
+                  {webRuntime ? t("web.localModeHint") : t("auth.localModeHint")}
+                </p>
               )}
               <Button
                 type="button"
@@ -253,51 +256,57 @@ export function SettingsDialog() {
               </Button>
             </div>
 
-            <Separator className="my-4" />
+            {!webRuntime && (
+              <>
+                <Separator className="my-4" />
 
-            {/* Window & System */}
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              <Pin className="h-3.5 w-3.5" /> {t("settings.windowSystem")}
-            </div>
+                {/* Window & System (desktop app only) */}
+                <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  <Pin className="h-3.5 w-3.5" /> {t("settings.windowSystem")}
+                </div>
+
+                <div className="mt-1 divide-y divide-border">
+                  <SettingRow
+                    title={t("settings.alwaysOnTop")}
+                    description={t("settings.alwaysOnTopDesc")}
+                  >
+                    <Switch
+                      checked={settings.alwaysOnTop}
+                      onCheckedChange={(v) => void updateSettings({ alwaysOnTop: v })}
+                      aria-label="Always on Top"
+                    />
+                  </SettingRow>
+
+                  <SettingRow
+                    title={t("settings.launchOnStartup")}
+                    description={t("settings.launchDesc")}
+                  >
+                    <Switch
+                      checked={settings.launchOnStartup}
+                      onCheckedChange={(v) => {
+                        void setLaunchOnStartup(v).then(() => {
+                          toast.success(v ? t("settings.startupEnabled") : t("settings.startupDisabled"));
+                        });
+                      }}
+                      aria-label="Launch on Startup"
+                    />
+                  </SettingRow>
+
+                  <SettingRow
+                    title={t("settings.closeToTray")}
+                    description={t("settings.closeToTrayDesc")}
+                  >
+                    <Switch
+                      checked={settings.closeToTray}
+                      onCheckedChange={(v) => void updateSettings({ closeToTray: v })}
+                      aria-label="Close to system tray"
+                    />
+                  </SettingRow>
+                </div>
+              </>
+            )}
 
             <div className="mt-1 divide-y divide-border">
-              <SettingRow
-                title={t("settings.alwaysOnTop")}
-                description={t("settings.alwaysOnTopDesc")}
-              >
-                <Switch
-                  checked={settings.alwaysOnTop}
-                  onCheckedChange={(v) => void updateSettings({ alwaysOnTop: v })}
-                  aria-label="Always on Top"
-                />
-              </SettingRow>
-
-              <SettingRow
-                title={t("settings.launchOnStartup")}
-                description={t("settings.launchDesc")}
-              >
-                <Switch
-                  checked={settings.launchOnStartup}
-                  onCheckedChange={(v) => {
-                    void setLaunchOnStartup(v).then(() => {
-                      toast.success(v ? t("settings.startupEnabled") : t("settings.startupDisabled"));
-                    });
-                  }}
-                  aria-label="Launch on Startup"
-                />
-              </SettingRow>
-
-              <SettingRow
-                title={t("settings.closeToTray")}
-                description={t("settings.closeToTrayDesc")}
-              >
-                <Switch
-                  checked={settings.closeToTray}
-                  onCheckedChange={(v) => void updateSettings({ closeToTray: v })}
-                  aria-label="Close to system tray"
-                />
-              </SettingRow>
-
               <SettingRow
                 title={t("settings.showProgress")}
                 description={t("settings.showProgressDesc")}
@@ -310,71 +319,75 @@ export function SettingsDialog() {
               </SettingRow>
             </div>
 
-            <Separator className="my-4" />
+            {!webRuntime && (
+              <>
+                <Separator className="my-4" />
 
-            {/* Notifications & Shortcuts */}
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              <ShieldCheck className="h-3.5 w-3.5" /> {t("settings.alerts")}
-            </div>
+                {/* Notifications & Shortcuts (desktop app only) */}
+                <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  <ShieldCheck className="h-3.5 w-3.5" /> {t("settings.alerts")}
+                </div>
 
-            <div className="mt-1 divide-y divide-border">
-              <SettingRow
-                title={t("settings.deadlineNotif")}
-                description={t("settings.deadlineNotifDesc")}
-              >
-                <Switch
-                  checked={settings.deadlineNotifications}
-                  onCheckedChange={(v) => {
-                    void setDeadlineNotifications(v).then((ok) => {
-                      if (v && !ok) {
-                        toast.error(t("settings.permNotGranted"));
-                      } else if (v && ok) {
-                        void checkDeadlineNotifications(tasks);
-                        toast.success(t("settings.deadlineEnabled"));
-                      }
-                    });
-                  }}
-                  aria-label="Deadline notifications"
-                />
-              </SettingRow>
+                <div className="mt-1 divide-y divide-border">
+                  <SettingRow
+                    title={t("settings.deadlineNotif")}
+                    description={t("settings.deadlineNotifDesc")}
+                  >
+                    <Switch
+                      checked={settings.deadlineNotifications}
+                      onCheckedChange={(v) => {
+                        void setDeadlineNotifications(v).then((ok) => {
+                          if (v && !ok) {
+                            toast.error(t("settings.permNotGranted"));
+                          } else if (v && ok) {
+                            void checkDeadlineNotifications(tasks);
+                            toast.success(t("settings.deadlineEnabled"));
+                          }
+                        });
+                      }}
+                      aria-label="Deadline notifications"
+                    />
+                  </SettingRow>
 
-              <SettingRow
-                title={t("settings.globalShortcut")}
-                description={
-                  isTauriRuntime() ? t("settings.globalShortcutDesc") : t("settings.globalShortcutDesktopOnly")
-                }
-              >
-                <div className="flex items-center gap-2">
-                  <Select
-                    value={settings.globalShortcut}
-                    onValueChange={(v) =>
-                      void setGlobalShortcutPreset(v as ShortcutPreset).then((ok) => {
-                        if (!ok) toast.error(t("settings.shortcutFailed"));
-                      })
+                  <SettingRow
+                    title={t("settings.globalShortcut")}
+                    description={
+                      isTauriRuntime() ? t("settings.globalShortcutDesc") : t("settings.globalShortcutDesktopOnly")
                     }
                   >
-                    <SelectTrigger className="h-8 w-40 text-xs" aria-label="Shortcut preset">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="Ctrl+Shift+Space">Ctrl + Shift + Space</SelectItem>
-                      <SelectItem value="Ctrl+Alt+T">Ctrl + Alt + T</SelectItem>
-                      <SelectItem value="Ctrl+Shift+J">Ctrl + Shift + J</SelectItem>
-                    </SelectContent>
-                  </Select>
-                  <Switch
-                    checked={settings.globalShortcutEnabled}
-                    onCheckedChange={(v) => {
-                      void setGlobalShortcutEnabled(v).then((ok) => {
-                        if (v && ok) toast.success(t("settings.shortcutEnabled"));
-                        else if (v && !ok) toast.error(t("settings.shortcutFailed"));
-                      });
-                    }}
-                    aria-label="Enable global shortcut"
-                  />
+                    <div className="flex items-center gap-2">
+                      <Select
+                        value={settings.globalShortcut}
+                        onValueChange={(v) =>
+                          void setGlobalShortcutPreset(v as ShortcutPreset).then((ok) => {
+                            if (!ok) toast.error(t("settings.shortcutFailed"));
+                          })
+                        }
+                      >
+                        <SelectTrigger className="h-8 w-40 text-xs" aria-label="Shortcut preset">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="Ctrl+Shift+Space">Ctrl + Shift + Space</SelectItem>
+                          <SelectItem value="Ctrl+Alt+T">Ctrl + Alt + T</SelectItem>
+                          <SelectItem value="Ctrl+Shift+J">Ctrl + Shift + J</SelectItem>
+                        </SelectContent>
+                      </Select>
+                      <Switch
+                        checked={settings.globalShortcutEnabled}
+                        onCheckedChange={(v) => {
+                          void setGlobalShortcutEnabled(v).then((ok) => {
+                            if (v && ok) toast.success(t("settings.shortcutEnabled"));
+                            else if (v && !ok) toast.error(t("settings.shortcutFailed"));
+                          });
+                        }}
+                        aria-label="Enable global shortcut"
+                      />
+                    </div>
+                  </SettingRow>
                 </div>
-              </SettingRow>
-            </div>
+              </>
+            )}
 
             {/* Keyboard reference */}
             <div className="mt-4 rounded-lg border border-border bg-muted/40 p-3.5">
@@ -401,37 +414,41 @@ export function SettingsDialog() {
               </div>
             </div>
 
-            <Separator className="my-4" />
+            {!webRuntime && (
+              <>
+                <Separator className="my-4" />
 
-            {/* Data maintenance & Quit */}
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              <Rows3 className="h-3.5 w-3.5" /> {t("settings.dataApp")}
-            </div>
+                {/* Data maintenance & Quit (desktop app only) */}
+                <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  <Rows3 className="h-3.5 w-3.5" /> {t("settings.dataApp")}
+                </div>
 
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setConfirmClearDone(true)}
-              >
-                <Trash2 className="h-3.5 w-3.5" /> {t("settings.clearDone")}
-              </Button>
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setConfirmClearDone(true)}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" /> {t("settings.clearDone")}
+                  </Button>
 
-              <div className="flex items-center gap-2">
-                <span className="text-[11px] text-muted-foreground hidden sm:inline">
-                  {t("settings.localSqlite")}
-                </span>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setConfirmQuit(true)}
-                >
-                  <Power className="h-3.5 w-3.5" /> {t("settings.quit")}
-                </Button>
-              </div>
-            </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] text-muted-foreground hidden sm:inline">
+                      {t("settings.localSqlite")}
+                    </span>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setConfirmQuit(true)}
+                    >
+                      <Power className="h-3.5 w-3.5" /> {t("settings.quit")}
+                    </Button>
+                  </div>
+                </div>
+              </>
+            )}
 
             {/* Subtle credit footer */}
             <div

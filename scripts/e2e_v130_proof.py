@@ -262,7 +262,7 @@ def run():
             stdout=cloud_log,
             stderr=subprocess.STDOUT,
         )
-        H.wait_until("Cloud /health >= 1.3.0", lambda: str(H.http_status(f"{server_url}/health")[1].get("version", "")).startswith(("1.3.", "1.4.")), timeout=15)
+        H.wait_until("Cloud /health >= 1.3.0", lambda: str(H.http_status(f"{server_url}/health")[1].get("version", "")).startswith(("1.3.", "1.4.", "1.5.")), timeout=15)
 
         print("2. Launching Budi (Owner A) and Sinta (Staff B) and signing in via Google OAuth PKCE...")
         proc_a, cdp_a = H.launch_app(H.WORK / "inst-a", port_a, f"{mock_base}/authorize/budi", "Budi(A)")

@@ -31,6 +31,10 @@ import { toast } from "sonner";
 import type { Task } from "@/types";
 import { columnLabelById, useI18n } from "@/i18n";
 import { initDeepLinkListener } from "@/desktop/deepLink";
+import { WebWelcome } from "@/components/WebWelcome";
+import { WebNoGroupNotice } from "@/components/WebNoGroupNotice";
+import { isWebRuntime } from "@/db/client";
+import { takePendingJoinCode, takeStoredLoginError } from "@/web/bootState";
 
 export function App() {
   const { t: tr } = useI18n();
@@ -40,6 +44,7 @@ export function App() {
   const tasks = useTaskStore((s) => s.tasks);
 
   const hydratedSettings = useSettingsStore((s) => s.hydrated);
+  const webGroupHydrated = useGroupStore((s) => s.hydrated);
   const filter = useSettingsStore((s) => s.filter);
   const showProgress = useSettingsStore((s) => s.settings.showProgress);
   const deadlineNotifications = useSettingsStore((s) => s.settings.deadlineNotifications);
@@ -60,6 +65,21 @@ export function App() {
       await useGroupStore.getState().hydrateCloud();
     })();
   }, []);
+
+  // Web: surface stored OAuth callback errors and resume a pending invite code
+  useEffect(() => {
+    if (!isWebRuntime()) return;
+    if (!useGroupStore.getState().hydrated) return;
+    const loginError = takeStoredLoginError();
+    if (loginError) {
+      toast.error(tr("auth.loginFailed"), { description: loginError });
+    }
+    const joinCode = takePendingJoinCode();
+    if (joinCode) {
+      useGroupStore.getState().openJoinWithCode(joinCode, { fromLink: true, autoJoin: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [webGroupHydrated]);
 
   // Ensure initial theme applied immediately to avoid flash
   useEffect(() => {
@@ -188,6 +208,9 @@ export function App() {
 
   const currentUserId = useGroupStore((s) => s.user?.id ?? null);
   const activeGroupId = useGroupStore((s) => s.activeGroupId);
+  const webUser = useGroupStore((s) => s.user);
+  const webGroups = useGroupStore((s) => s.groups);
+  const webServerReachable = useGroupStore((s) => s.serverReachable);
   const effectiveFilter = useMemo(
     () =>
       activeGroupId === PERSONAL_GROUP_ID && filter.assigneeFilter !== "all"
@@ -205,9 +228,20 @@ export function App() {
   const ready = hydratedTasks && hydratedSettings && !error;
   const dense = viewport.isVerySmall;
 
+  // v1.5.0 web gates: the browser build is a cloud-collaboration client.
+  const webRuntime = isWebRuntime();
+  const showWebWelcome = webRuntime && webGroupHydrated && !webUser;
+  const showWebNoGroup =
+    webRuntime &&
+    webGroupHydrated &&
+    Boolean(webUser) &&
+    activeGroupId === PERSONAL_GROUP_ID &&
+    webGroups.length === 0 &&
+    webServerReachable !== false;
+
   return (
     <TooltipProvider delayDuration={350}>
-      <div className="flex h-screen w-screen flex-col overflow-hidden bg-background text-foreground">
+      <div className="flex h-dvh w-full flex-col overflow-hidden bg-background text-foreground">
         <TitleBar />
         {/* Signature FishFlow accent strip: a single line in the logo ocean blue */}
         <div className="brand-stripe h-[4px] w-full shrink-0" aria-hidden="true" />
@@ -244,7 +278,11 @@ export function App() {
 
             {/* Board area */}
             <main className="relative min-h-0 flex-1 fishflow-motif-bg">
-              {!ready ? (
+              {showWebWelcome ? (
+                <WebWelcome />
+              ) : showWebNoGroup ? (
+                <WebNoGroupNotice />
+              ) : !ready ? (
                 <div className="flex h-full items-center justify-center">
                   <div className="flex flex-col items-center gap-3 text-center px-6">
                     {error ? (

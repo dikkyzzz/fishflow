@@ -11,6 +11,15 @@ export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
+/**
+ * True when the app runs as the web build (browser without the Tauri IPC bridge).
+ * The web runtime never touches local SQLite: cloud group boards + localStorage
+ * settings are the only persistence layers available.
+ */
+export function isWebRuntime(): boolean {
+  return typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window);
+}
+
 export function getDatabase(): Promise<Database> {
   if (!dbPromise) {
     dbPromise = (async () => {
