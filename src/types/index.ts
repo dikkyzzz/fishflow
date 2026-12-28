@@ -219,6 +219,8 @@ export interface CloudGroup {
   code: string | null;
   viewerCode?: string | null;
   name: string;
+  /** v1.6.0: "personal" = the user's auto-provisioned cloud personal board (single member). */
+  kind?: "team" | "personal";
   role: GroupRole | null;
   memberCount: number;
   createdAt: string;

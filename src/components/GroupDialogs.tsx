@@ -342,7 +342,10 @@ export function GroupManageDialog() {
     group.role ||
     "staff";
   const isOwner = myRole === "owner";
-  const showCodes = canViewMainCode(myRole);
+  // v1.6.0: the cloud personal board has no invite codes, no workflow toggles,
+  // and cannot be left/deleted — it always belongs to its single owner.
+  const isPersonal = group.kind === "personal";
+  const showCodes = canViewMainCode(myRole) && !isPersonal;
   const onlineIds = new Set(group.onlineUserIds ?? []);
 
   const copyCode = async (code: string, kind: "main" | "viewer") => {
@@ -512,8 +515,8 @@ export function GroupManageDialog() {
             </div>
           )}
 
-          {/* Rename (owner only) */}
-          {isOwner && (
+          {/* Rename (owner only; not for the cloud personal board) */}
+          {isOwner && !isPersonal && (
             <div className="space-y-1.5">
               <Label htmlFor="rename-group-input">{t("group.renameGroup")}</Label>
               <div className="flex items-center gap-2">
@@ -538,7 +541,7 @@ export function GroupManageDialog() {
           )}
 
           {/* Done approval & completion proof workflow (owner/lead) */}
-          {canManageGroupWorkflow(myRole) && (
+          {canManageGroupWorkflow(myRole) && !isPersonal && (
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-4 rounded-md border border-border bg-card px-3.5 py-3">
                 <div className="min-w-0">
@@ -676,7 +679,9 @@ export function GroupManageDialog() {
           <Separator />
 
           <div className="flex flex-wrap items-center justify-between gap-2">
-            {myRole !== "owner" ? (
+            {isPersonal ? (
+              <span className="text-[11px] text-muted-foreground">{t("group.personalManageHint")}</span>
+            ) : myRole !== "owner" ? (
               <Button
                 type="button"
                 variant="outline"

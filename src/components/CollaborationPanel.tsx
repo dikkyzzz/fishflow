@@ -40,6 +40,14 @@ export function CollaborationPanel() {
 
   const activeCloudGroup = groups.find((g) => g.id === activeGroupId) ?? null;
   const isCloudBoard = activeGroupId !== PERSONAL_GROUP_ID;
+  // v1.6.0: the cloud personal board has no group chat
+  const isPersonalBoard = activeCloudGroup?.kind === "personal";
+
+  useEffect(() => {
+    if (isPersonalBoard && tab === "chat") {
+      setTab("logs");
+    }
+  }, [isPersonalBoard, tab, setTab]);
 
   const localLogs = useTaskStore((s) => s.localLogs);
   const clearLocalLogs = useTaskStore((s) => s.clearLocalLogs);
@@ -150,6 +158,7 @@ export function CollaborationPanel() {
                 type="button"
                 onClick={() => setTab("chat")}
                 data-testid="panel-tab-chat"
+                hidden={isPersonalBoard}
                 className={cn(
                   "flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer",
                   tab === "chat" ? "bg-card text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
@@ -196,7 +205,9 @@ export function CollaborationPanel() {
             isCloudBoard ? (
               <>
                 <div className="border-b border-border px-3 py-2 flex items-center justify-between gap-2 shrink-0 bg-muted/25">
-                  <span className="text-xs font-semibold truncate">{activeCloudGroup?.name ?? "Grup"}</span>
+                  <span className="text-xs font-semibold truncate">
+                    {isPersonalBoard ? t("group.personal") : (activeCloudGroup?.name ?? "Grup")}
+                  </span>
                   <span className="inline-flex items-center gap-1 text-[10.5px] text-muted-foreground">
                     <span
                       className={cn(

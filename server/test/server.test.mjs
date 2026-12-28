@@ -122,6 +122,9 @@ before(async () => {
     googleClientId: CLIENT_ID,
     googleJwksUrl: `${googleBaseUrl}/jwks`,
     googleAuthUrl: `${googleBaseUrl}/token`,
+    // The shared suite performs far more than 30 logins; rate-limit behavior
+    // itself is covered by the dedicated limited server in its own test.
+    rateLimits: { auth: { max: 500, windowMs: 60_000 } },
   });
   const port = await server.listen();
   baseUrl = `http://127.0.0.1:${port}`;
@@ -1592,5 +1595,64 @@ test("v1.6.0 chat images: member-only upload/serve, magic-byte sniffing, WS + hi
     await ownerWs.close();
     await wsOther.close();
   }
+});
+
+
+test("v1.6.0 cloud personal board: auto-provisioned, owner-only, not joinable, full board ops", async () => {
+  const owner = await loginAs("pers-owner", "Pemilik Pribadi");
+  const stranger = await loginAs("pers-stranger", "Orang Asing");
+
+  // GET /groups lazily provisions exactly one personal board
+  let list = (await api("GET", "/groups", owner.token)).body.groups;
+  const personal = list.find((g) => g.kind === "personal");
+  assert.ok(personal, "personal board must be provisioned");
+  assert.equal(personal.role, "owner");
+  assert.equal(personal.memberCount, 1);
+  assert.equal(personal.code, null, "personal board must not expose an invite code");
+  assert.equal(personal.viewerCode, null, "personal board must not expose a viewer code");
+  assert.equal(personal.requireDoneProof, false, "personal board defaults to proof-optional");
+
+  // Idempotent: repeated fetches must not duplicate it
+  list = (await api("GET", "/groups", owner.token)).body.groups;
+  assert.equal(list.filter((g) => g.kind === "personal").length, 1);
+
+  // Full board ops work on the personal board
+  const board0 = await api("GET", `/groups/${personal.id}/board`, owner.token);
+  assert.equal(board0.status, 200);
+  assert.equal(board0.body.columns.length, 3);
+  const createRes = await api("POST", `/groups/${personal.id}/ops`, owner.token, {
+    op: "task.create",
+    payload: { task: { id: "pers-task-1", title: "Catatan pribadi", priority: "high", status: "todo", position: "a0" } },
+  });
+  assert.equal(createRes.status, 200);
+  const created = createRes.body.board?.tasks?.[0];
+  assert.ok(created, "task.create must persist a task on the personal board");
+  assert.equal(created.title, "Catatan pribadi");
+  assert.equal(created.createdById, owner.user.id, "server must stamp the creator on personal-board tasks");
+
+  // Strangers have no access at all (401/403 depending on the guard order)
+  const strangerBoard = await api("GET", `/groups/${personal.id}/board`, stranger.token);
+  assert.equal([401, 403].includes(strangerBoard.status), true, "non-members must not read the personal board");
+  const strangerDesc = await api("POST", `/groups/${personal.id}/description`, stranger.token, { description: "x" });
+  assert.equal([401, 403].includes(strangerDesc.status), true, "non-members must not edit the personal board");
+
+  // Personal boards cannot be left, deleted, or have codes regenerated
+  assert.equal((await api("POST", `/groups/${personal.id}/leave`, owner.token)).status, 400);
+  assert.equal((await api("DELETE", `/groups/${personal.id}`, owner.token)).status, 400);
+  assert.equal((await api("POST", `/groups/${personal.id}/regenerate-code`, owner.token, { kind: "main" })).status, 400);
+
+  // Description works on the personal board (owner)
+  const descRes = await api("POST", `/groups/${personal.id}/description`, owner.token, {
+    description: "Link pribadi: https://contoh.id",
+  });
+  assert.equal(descRes.status, 200);
+  assert.equal(descRes.body.group.description, "Link pribadi: https://contoh.id");
+
+  // Each user gets their own separate personal board
+  const strangerList = (await api("GET", "/groups", stranger.token)).body.groups;
+  const strangerPersonal = strangerList.find((g) => g.kind === "personal");
+  assert.ok(strangerPersonal);
+  assert.notEqual(strangerPersonal.id, personal.id);
+  assert.equal(strangerPersonal.memberCount, 1);
 });
 

@@ -674,6 +674,23 @@ export const useGroupStore = create<GroupStoreState>((set, get) => ({
       }
     }
 
+    // v1.6.0: signed-in users land on their cloud personal board ("Papan Pribadi")
+    // when no specific cloud group was last active — on web AND desktop.
+    if (
+      get().token &&
+      get().activeGroupId === PERSONAL_GROUP_ID &&
+      !loadLastCloudGroupId()
+    ) {
+      const personalCloud = get().groups.find((g) => g.kind === "personal");
+      if (personalCloud) {
+        try {
+          await get().selectCloudGroup(personalCloud.id);
+        } catch {
+          // keep the local personal placeholder; App shows the no-group notice on web
+        }
+      }
+    }
+
     // v1.5.0 web: the personal (offline SQLite) board does not exist in the browser,
     // so land on the member's first group when no explicit last group was saved.
     if (
@@ -815,6 +832,16 @@ export const useGroupStore = create<GroupStoreState>((set, get) => ({
         await get().joinGroup(pendingJoin);
       } else if (prefillJoin) {
         set({ joinGroupOpen: true });
+      } else {
+        // v1.6.0: land on the cloud personal board after signing in
+        const personalCloud = get().groups.find((g) => g.kind === "personal");
+        if (personalCloud && get().activeGroupId === PERSONAL_GROUP_ID) {
+          try {
+            await get().selectCloudGroup(personalCloud.id);
+          } catch {
+            // keep the local personal board on failure
+          }
+        }
       }
 
       if (!hasCompletedTour(user.id) && !pendingJoin && !prefillJoin) {

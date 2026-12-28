@@ -122,6 +122,10 @@ export function openDatabase(dbPath) {
   if (!groupCols.includes("description")) {
     db.exec("ALTER TABLE groups ADD COLUMN description TEXT NOT NULL DEFAULT ''");
   }
+  // v1.6.0: cloud personal boards — one per user, auto-provisioned, not joinable
+  if (!groupCols.includes("kind")) {
+    db.exec("ALTER TABLE groups ADD COLUMN kind TEXT NOT NULL DEFAULT 'team'");
+  }
 
   const chatCols = db.prepare("PRAGMA table_info(chat_messages)").all().map((c) => c.name);
   if (!chatCols.includes("user_role")) {

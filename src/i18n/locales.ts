@@ -357,8 +357,10 @@ export const id = {
       "3. Tambahkan Authorized redirect URI: https://realfish.biz.id/app/auth/callback, lalu set GOOGLE_WEB_CLIENT_ID (+ GOOGLE_WEB_CLIENT_SECRET) di server.",
   },
   group: {
-    personal: "Pribadi (Lokal)",
+    personal: "Papan Pribadi",
     personalDesc: "Papan pribadi offline di perangkat ini",
+    personalCloudDesc: "Papan pribadimu, tersinkron ke cloud",
+    personalManageHint: "Papan pribadi selalu milikmu — tidak perlu ditinggalkan atau dihapus.",
     cloudGroups: "Grup Cloud",
     switchGroup: "Pindah papan / grup",
     newGroup: "Buat Grup",
@@ -995,8 +997,10 @@ export const en: Messages = {
       "3. Add the authorized redirect URI https://realfish.biz.id/app/auth/callback, then set GOOGLE_WEB_CLIENT_ID (+ GOOGLE_WEB_CLIENT_SECRET) on the server.",
   },
   group: {
-    personal: "Personal (Local)",
+    personal: "Personal Board",
     personalDesc: "Offline personal board on this device",
+    personalCloudDesc: "Your personal board, synced to the cloud",
+    personalManageHint: "Your personal board is always yours — no need to leave or delete it.",
     cloudGroups: "Cloud Groups",
     switchGroup: "Switch board / group",
     newGroup: "New Group",

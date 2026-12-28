@@ -33,8 +33,21 @@ export function GroupSwitcher({ compact = false, tiny = false }: { compact?: boo
     activeGroupId === PERSONAL_GROUP_ID
       ? null
       : groups.find((g) => g.id === activeGroupId) ?? null;
+  // v1.6.0: the auto-provisioned cloud personal board ("Papan Pribadi")
+  const personalCloudGroup = groups.find((g) => g.kind === "personal") ?? null;
+  const teamGroups = groups.filter((g) => g.kind !== "personal");
+  const isPersonalKindActive = activeCloudGroup?.kind === "personal";
 
-  const label = activeCloudGroup ? activeCloudGroup.name : t("group.personal");
+  const label = activeCloudGroup
+    ? isPersonalKindActive
+      ? t("group.personal")
+      : activeCloudGroup.name
+    : t("group.personal");
+  const activeTitle = activeCloudGroup
+    ? isPersonalKindActive
+      ? t("group.personalCloudDesc")
+      : `Grup Cloud: ${activeCloudGroup.name}`
+    : t("group.personalDesc");
 
   const handleRequireAuthOr = (action: () => void) => {
     if (!user) {
@@ -53,7 +66,7 @@ export function GroupSwitcher({ compact = false, tiny = false }: { compact?: boo
           aria-label={t("group.switchGroup")}
           data-testid="group-switcher-trigger"
           data-tour="group-switcher"
-          title={activeCloudGroup ? `Grup Cloud: ${activeCloudGroup.name}` : t("group.personalDesc")}
+          title={activeTitle}
           className={cn(
             "group flex items-center gap-1.5 rounded-lg border border-border bg-card px-2 py-1 text-xs font-medium text-foreground shadow-xs hover:bg-accent transition-colors cursor-pointer min-w-0 shrink",
             tiny ? "max-w-[120px] h-7 px-1.5 gap-1 text-[11px]" : compact ? "max-w-[165px] h-7" : "max-w-[230px] h-8",
@@ -86,23 +99,43 @@ export function GroupSwitcher({ compact = false, tiny = false }: { compact?: boo
 
       <DropdownMenuContent align="start" className="w-72">
         <DropdownMenuLabel className="text-[11px]">{t("group.switchGroup")}</DropdownMenuLabel>
-        {!webRuntime && (
+        {user && personalCloudGroup ? (
+          // v1.6.0: signed in → the cloud personal board replaces the local one
           <DropdownMenuItem
-            onSelect={() => void selectPersonalBoard()}
+            onSelect={() => void selectCloudGroup(personalCloudGroup.id)}
             className="flex items-center justify-between gap-2"
-            data-testid="group-item-personal"
+            data-testid="group-item-personal-cloud"
           >
             <span className="flex items-center gap-2 min-w-0">
-              <Laptop className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+              <Cloud className="h-3.5 w-3.5 text-[#0284c7] dark:text-[#38bdf8] shrink-0" />
               <span className="flex flex-col min-w-0">
                 <span className="truncate font-medium">{t("group.personal")}</span>
                 <span className="truncate text-[10px] font-normal text-muted-foreground">
-                  {t("group.personalDesc")}
+                  {t("group.personalCloudDesc")}
                 </span>
               </span>
             </span>
-            {activeGroupId === PERSONAL_GROUP_ID && <Check className="h-3.5 w-3.5 shrink-0" />}
+            {activeGroupId === personalCloudGroup.id && <Check className="h-3.5 w-3.5 shrink-0" />}
           </DropdownMenuItem>
+        ) : (
+          !webRuntime && (
+            <DropdownMenuItem
+              onSelect={() => void selectPersonalBoard()}
+              className="flex items-center justify-between gap-2"
+              data-testid="group-item-personal"
+            >
+              <span className="flex items-center gap-2 min-w-0">
+                <Laptop className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                <span className="flex flex-col min-w-0">
+                  <span className="truncate font-medium">{t("group.personal")}</span>
+                  <span className="truncate text-[10px] font-normal text-muted-foreground">
+                    {t("group.personalDesc")}
+                  </span>
+                </span>
+              </span>
+              {activeGroupId === PERSONAL_GROUP_ID && <Check className="h-3.5 w-3.5 shrink-0" />}
+            </DropdownMenuItem>
+          )
         )}
 
         <DropdownMenuSeparator />
@@ -114,7 +147,7 @@ export function GroupSwitcher({ compact = false, tiny = false }: { compact?: boo
           </div>
         )}
 
-        {groups.map((g) => {
+        {teamGroups.map((g) => {
           const isActive = g.id === activeGroupId;
           const onlineCount = g.onlineUserIds?.length ?? g.members.filter((m) => m.online).length;
           return (

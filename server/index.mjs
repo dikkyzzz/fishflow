@@ -261,6 +261,38 @@ export function createTaskFlowServer(options = {}) {
     return db.prepare("SELECT * FROM groups WHERE id = ?").get(groupId);
   }
 
+  // v1.6.0: every user owns exactly one cloud personal board (kind = "personal").
+  // Auto-provisioned on login and lazily on GET /groups for existing users.
+  // Personal boards are not joinable, have hidden codes, and proof/approval off.
+  function ensurePersonalGroup(user) {
+    const existing = db
+      .prepare(
+        `SELECT g.id FROM groups g JOIN members m ON m.group_id = g.id
+         WHERE g.kind = 'personal' AND m.user_id = ? LIMIT 1`,
+      )
+      .get(user.id);
+    if (existing) return getGroupRow(existing.id);
+    const id = uid();
+    const code = generateUniqueGroupCode();
+    const ts = nowIso();
+    db.prepare(
+      `INSERT INTO groups (id, code, name, kind, created_by, created_at, updated_at, revision, require_done_approval, require_done_proof)
+       VALUES (?, ?, 'Personal', 'personal', ?, ?, ?, 1, 0, 0)`,
+    ).run(id, code, user.id, ts, ts);
+    db.prepare("INSERT INTO members (group_id, user_id, role, joined_at) VALUES (?, ?, 'owner', ?)").run(
+      id,
+      user.id,
+      ts,
+    );
+    const defaultColumns = [
+      { id: "todo", title: "To Do", position: "a0" },
+      { id: "in_progress", title: "In Progress", position: "a1" },
+      { id: "done", title: "Done", position: "a2" },
+    ];
+    setBoardState(id, defaultColumns, [], 1);
+    return getGroupRow(id);
+  }
+
   function getUserBrief(userId) {
     if (!userId) return null;
     return db.prepare("SELECT id, name, picture FROM users WHERE id = ?").get(userId) || null;
@@ -304,9 +336,11 @@ export function createTaskFlowServer(options = {}) {
     const members = getMembers(row.id);
     return {
       id: row.id,
-      code: canViewMainCode(canonicalRole) ? row.code : null,
-      viewerCode: canViewMainCode(canonicalRole) ? viewerCode : null,
+      // v1.6.0: personal boards never expose invite codes
+      code: row.kind === "personal" ? null : canViewMainCode(canonicalRole) ? row.code : null,
+      viewerCode: row.kind === "personal" ? null : canViewMainCode(canonicalRole) ? viewerCode : null,
       name: row.name,
+      kind: row.kind === "personal" ? "personal" : "team",
       role: canonicalRole,
       memberCount: countRow?.c ?? members.length,
       createdAt: row.created_at,
@@ -328,6 +362,7 @@ export function createTaskFlowServer(options = {}) {
       group: {
         id: groupId,
         name: row.name,
+        kind: row.kind === "personal" ? "personal" : "team",
         memberCount: members.length,
         members,
         requireDoneApproval: Boolean(row.require_done_approval),
@@ -1148,6 +1183,7 @@ export function createTaskFlowServer(options = {}) {
 
         const info = await verifyGoogleIdToken(idToken, requestedClientId);
         const user = upsertUser(info);
+        ensurePersonalGroup(user);
         const token = createSession(user.id);
         return sendHttp(res, 200, { token, user });
       }
@@ -1160,6 +1196,7 @@ export function createTaskFlowServer(options = {}) {
         if (!email || !email.includes("@")) return sendHttp(res, 400, { error: "Email tidak valid" });
         const sub = "dev-" + sha256Hex(email).slice(0, 20);
         const user = upsertUser({ sub, email, name: body.name || email.split("@")[0], picture: "" });
+        ensurePersonalGroup(user);
         const token = createSession(user.id);
         return sendHttp(res, 200, { token, user, dev: true });
       }
@@ -1180,7 +1217,7 @@ export function createTaskFlowServer(options = {}) {
         const code = normalizeCode(body.code);
         if (!code || code.length < 4) return sendHttp(res, 400, { error: "Kode undangan tidak valid" });
         const row = db.prepare("SELECT * FROM groups WHERE code = ? OR viewer_code = ?").get(code, code);
-        if (!row) return sendHttp(res, 404, { error: "Kode undangan tidak ditemukan atau sudah diganti" });
+        if (!row || row.kind === "personal") return sendHttp(res, 404, { error: "Kode undangan tidak ditemukan atau sudah diganti" });
         const existingRole = getRole(row.id, user.id);
         const isViewerCode = Boolean(row.viewer_code) && code === row.viewer_code;
         const countRow = db.prepare("SELECT COUNT(*) AS c FROM members WHERE group_id = ?").get(row.id);
@@ -1209,6 +1246,8 @@ export function createTaskFlowServer(options = {}) {
       }
 
       if (method === "GET" && pathname === "/groups") {
+        // v1.6.0: lazily provision the cloud personal board for pre-existing users
+        ensurePersonalGroup(user);
         const rows = db
           .prepare(
             `SELECT g.*, m.role FROM groups g JOIN members m ON m.group_id = g.id WHERE m.user_id = ? ORDER BY g.created_at ASC`,
@@ -1254,6 +1293,7 @@ export function createTaskFlowServer(options = {}) {
         const code = normalizeCode(body.code);
         if (!code) return sendHttp(res, 400, { error: "Kode undangan wajib diisi" });
         let row = db.prepare("SELECT * FROM groups WHERE code = ? OR viewer_code = ?").get(code, code);
+        if (row && row.kind === "personal") row = null; // v1.6.0: personal boards are not joinable
         if (row && !row.viewer_code) {
           ensureViewerCode(row);
           row = getGroupRow(row.id);
@@ -1397,6 +1437,9 @@ export function createTaskFlowServer(options = {}) {
           return sendHttp(res, 200, { group: serializeGroup(getGroupRow(groupId), role) });
         }
         if (method === "POST" && subPath === "regenerate-code") {
+          if (getGroupRow(groupId)?.kind === "personal") {
+            return sendHttp(res, 400, { error: "Papan pribadi tidak memiliki kode undangan" });
+          }
           if (!canViewMainCode(role)) {
             return sendHttp(res, 403, { error: "Hanya Admin atau Ketua Tim yang dapat membuat ulang kode undangan" });
           }
@@ -1551,6 +1594,9 @@ export function createTaskFlowServer(options = {}) {
           const body = await readJsonBody(req);
           const targetId = String(body.userId || "");
           const targetRole = getRole(groupId, targetId);
+          if (getGroupRow(groupId)?.kind === "personal") {
+            return sendHttp(res, 400, { error: "Papan pribadi selalu milikmu sendiri" });
+          }
           if (!targetRole || targetId === user.id) {
             return sendHttp(res, 400, { error: "Pilih anggota lain di grup ini sebagai Admin baru" });
           }
@@ -1606,6 +1652,9 @@ export function createTaskFlowServer(options = {}) {
           return sendHttp(res, 200, { ok: true });
         }
         if (method === "POST" && subPath === "leave") {
+          if (getGroupRow(groupId)?.kind === "personal") {
+            return sendHttp(res, 400, { error: "Papan pribadi tidak dapat ditinggalkan" });
+          }
           if (role === "owner") {
             return sendHttp(res, 400, {
               error: "Anda adalah Admin grup. Transfer kepemilikan ke anggota lain terlebih dahulu, atau Hapus grup.",
@@ -1622,6 +1671,9 @@ export function createTaskFlowServer(options = {}) {
         }
         if (method === "DELETE" && subPath === "") {
           if (role !== "owner") return sendHttp(res, 403, { error: "Hanya Admin yang dapat membubarkan grup" });
+          if (getGroupRow(groupId)?.kind === "personal") {
+            return sendHttp(res, 400, { error: "Papan pribadi tidak dapat dihapus" });
+          }
           broadcastToGroup(groupId, { type: "group-deleted", groupId });
           db.prepare("DELETE FROM groups WHERE id = ?").run(groupId);
           unsubscribeAllFromGroup(groupId);

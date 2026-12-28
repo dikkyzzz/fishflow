@@ -13,7 +13,7 @@ Covers:
   2. Google web OAuth: click sign-in -> mock authorize (PKCE S256) -> redirect to
      /app/auth/callback?code -> code exchange -> session in localStorage
   3. Web OAuth client: server /config exposes googleWebClientId; exchange works
-  4. No-group empty state (Budi has no groups yet) with create/join actions
+  4. Cloud personal board auto-selected after sign-in (v1.6.0) with switcher checks
   5. Create a cloud group -> cloud board loads (auto-land on first group)
   6. Create a task through the real UI -> card renders on the cloud board
   7. Session restore: page reload keeps the user signed in (localStorage session)
@@ -261,7 +261,11 @@ def run():
         print("5. Signing in through the browser OAuth redirect (mock Google, PKCE S256)...")
         cdp.click_selector('[data-testid="web-sign-in-google"]')
         # Page navigates to mock authorize then back to /app/auth/callback?code=...
-        H.wait_until("redirected back from Google mock", lambda: "web-no-group-create" in cdp.eval("document.body?.innerHTML || ''") or cdp.eval("document.querySelector('[data-testid=\"web-no-group-create\"]') !== null"), timeout=25)
+        H.wait_until(
+            "redirected back from Google mock",
+            lambda: (cdp.eval("(() => { try { return JSON.parse(localStorage.getItem('fishflow.web.cloud_auth_session_v1') || 'null'); } catch { return null; } })()") or {}).get("token"),
+            timeout=25,
+        )
         url_now = cdp.eval("location.href") or ""
         assert "code=" not in url_now, f"Callback query must be cleaned, got {url_now}"
         session = cdp.eval("(() => { try { return JSON.parse(localStorage.getItem('fishflow.web.cloud_auth_session_v1') || 'null'); } catch { return null; } })()")
@@ -270,22 +274,34 @@ def run():
         cdp.screenshot("02-web-no-group.png")
         print("   OK: OAuth web flow complete — Budi Santoso signed in, session persisted")
 
-        print("6. No-group empty state visible (Budi has no groups yet)...")
-        assert cdp.eval("document.querySelector('[data-testid=\"web-no-group-create\"]') !== null"), "No-group notice missing"
-        assert cdp.eval("document.querySelector('[data-testid=\"web-no-group-join\"]') !== null"), "No-group join button missing"
-        print("   OK: Empty state offers create/join group")
+        print("6. Cloud personal board auto-selected right after sign-in (v1.6.0)...")
+        H.wait_until(
+            "personal cloud board landed",
+            lambda: "Papan Pribadi" in (cdp.eval("document.querySelector('[data-testid=\"group-switcher-trigger\"]')?.innerText") or ""),
+            timeout=20,
+        )
+        H.wait_until(
+            "board columns render",
+            lambda: cdp.eval("document.querySelectorAll('section[data-column-id]').length") == 3,
+            timeout=20,
+        )
+        cdp.screenshot("02b-web-personal-board.png")
+        print("   OK: Landed on the cloud personal board (Papan Pribadi)")
 
-        print("7. Group switcher hides the personal (offline) board on web...")
+        print("7. Group switcher: cloud personal present, local (offline) board hidden on web...")
         cdp.click_selector('[data-testid="group-switcher-trigger"]')
         time.sleep(0.4)
-        assert cdp.eval("document.querySelector('[data-testid=\"group-item-personal\"]') === null"), "Personal board item must be hidden on web"
+        assert cdp.eval("document.querySelector('[data-testid=\"group-item-personal\"]') === null"), "Local personal board item must be hidden on web"
+        assert cdp.eval("document.querySelector('[data-testid=\"group-item-personal-cloud\"]') !== null"), "Cloud personal board item must be listed"
         cdp.call("Input.dispatchKeyEvent", {"type": "keyDown", "key": "Escape", "code": "Escape", "windowsVirtualKeyCode": 27})
-        cdp.call("Input.dispatchKeyEvent", {"type": "keyUp", "key": "Escape", "code": "Escape", "windowsVirtualKeyCode": 27})
+        cdp.call("Input.dispatchKeyEvent", {"type": "keyUp", "key": "Escape", "windowsVirtualKeyCode": 27})
         time.sleep(0.3)
-        print("   OK: Personal board entry hidden in switcher")
+        print("   OK: Cloud personal board listed; local board entry hidden in switcher")
 
         print("8. Creating a cloud group from the web...")
-        cdp.click_selector('[data-testid="web-no-group-create"]')
+        cdp.click_selector('[data-testid="group-switcher-trigger"]')
+        H.wait_until("create group menu item", lambda: cdp.eval("document.querySelector('[data-testid=\"menu-create-group\"]') !== null"))
+        cdp.click_selector('[data-testid="menu-create-group"]')
         H.wait_until("create group dialog", lambda: cdp.eval("document.querySelector('[data-testid=\"group-name-input\"]') !== null"))
         cdp.fill_input('[data-testid="group-name-input"]', GROUP_NAME)
         cdp.click_selector('[data-testid="create-group-submit"]')
