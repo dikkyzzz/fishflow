@@ -182,11 +182,11 @@ export function TaskCardVisual({
               >
                 {task.title}
               </p>
-              <div className="mt-1 flex flex-nowrap items-center justify-between gap-1">
-                <div className="flex min-w-0 items-center gap-1.5">
+              <div className="mt-1 flex min-w-0 flex-wrap items-center justify-between gap-x-1 gap-y-0.5">
+                <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
                   <span
                     className={cn(
-                      "inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[9.5px] font-semibold leading-none",
+                      "inline-flex items-center gap-1 whitespace-normal [overflow-wrap:anywhere] text-[9.5px] font-semibold leading-none",
                       DENSE_PRIORITY_TEXT[task.priority],
                     )}
                     title={t("card.priorityWithValue", { p: priorityLabel(task.priority, "short") })}
@@ -198,7 +198,7 @@ export function TaskCardVisual({
                   <DeadlineBadge deadline={task.deadline} status={task.status} now={now} compact tiny />
                   {doneOnMs !== null && (
                     <span
-                      className="inline-flex shrink-0 items-center whitespace-nowrap text-[9.5px] font-medium leading-none text-emerald-700 dark:text-emerald-300"
+                      className="inline-flex items-center whitespace-normal [overflow-wrap:anywhere] text-[9.5px] font-medium leading-none text-emerald-700 dark:text-emerald-300"
                       data-testid="card-done-date"
                     >
                       {t("card.doneOn", { date: formatDoneDate(doneOnMs, lang) })}

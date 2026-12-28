@@ -180,7 +180,7 @@ export const TaskColumn = memo(function TaskColumn({
       aria-label={`${displayTitle} column`}
       data-column-id={id}
       className={cn(
-        "group/section relative flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-md border bg-column transition-colors duration-150",
+        "group/section relative flex h-full min-h-0 min-w-[152px] flex-1 flex-col overflow-hidden rounded-md border bg-column transition-colors duration-150",
         isColumnDragging && "opacity-35",
         highlighted
           ? "border-[#0284c7]/60 bg-column-drop ring-1 ring-[#0284c7]/25"
@@ -192,11 +192,11 @@ export const TaskColumn = memo(function TaskColumn({
       {/* Column header */}
       <div
         className={cn(
-          "flex items-center gap-1 shrink-0",
+          "flex flex-wrap items-center gap-1 gap-y-0.5 shrink-0",
           dense ? "px-2 py-1" : compact ? "px-2.5 pt-2.5 pb-1.5" : "px-3 pt-2.5 pb-2",
         )}
       >
-        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+        <div className="flex min-w-0 flex-[1_1_auto] items-center gap-1.5">
           <span className={cn("h-2 w-2 shrink-0 rounded-full", STATUS_DOT[id])} aria-hidden="true" />
 
           {editingTitle ? (
@@ -222,7 +222,7 @@ export const TaskColumn = memo(function TaskColumn({
               <h2
                 className={cn(
                   "font-semibold tracking-tight text-foreground cursor-pointer",
-                  dense ? "text-[11px] leading-[1.15] whitespace-normal break-words" : "text-[13px] truncate",
+                  dense ? "text-[11px] leading-[1.15] whitespace-normal min-w-0 [overflow-wrap:anywhere]" : "text-[13px] truncate",
                 )}
                 title={canEditColumns ? t("column.renameHint") : undefined}
                 onDoubleClick={(e) => {
