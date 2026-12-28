@@ -19,8 +19,8 @@ on:
 jobs:
   build-linux:
     runs-on: ubuntu-22.04
-      env:
-        RUSTUP_TOOLCHAIN: stable
+    env:
+      RUSTUP_TOOLCHAIN: stable
     steps:
       - uses: actions/checkout@v4
 
