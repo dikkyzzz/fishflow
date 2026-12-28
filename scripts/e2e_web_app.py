@@ -69,7 +69,13 @@ def find_browser() -> Path:
 
 
 def build_web_app(server_url: str, mock_authorize: str) -> None:
-    """Build dist-web with test-only env overrides baked in (same as production build path)."""
+    """Build the web app with test-only env overrides baked in.
+
+    IMPORTANT: builds into a SEPARATE outDir (dist-web-e2e) so the poisoned
+    test bundle never overwrites the real dist-web/, which upload_web_vps.py
+    uploads to production. (Once the E2E build overwrote dist-web and the
+    production app pointed at a dead 127.0.0.1 test server.)
+    """
     env = H.clean_env(
         {
             "VITE_TASKFLOW_SERVER_URL": server_url,
@@ -78,7 +84,7 @@ def build_web_app(server_url: str, mock_authorize: str) -> None:
     )
     vite_js = ROOT / "node_modules" / "vite" / "bin" / "vite.js"
     proc = subprocess.run(
-        ["node", str(vite_js), "build", "--config", "vite.config.web.ts"],
+        ["node", str(vite_js), "build", "--config", "vite.config.web.ts", "--outDir", "dist-web-e2e", "--emptyOutDir"],
         cwd=str(ROOT),
         env=env,
         capture_output=True,
@@ -87,7 +93,7 @@ def build_web_app(server_url: str, mock_authorize: str) -> None:
     )
     if proc.returncode != 0:
         raise RuntimeError(f"build:web failed:\n{proc.stdout[-2000:]}\n{proc.stderr[-2000:]}")
-    print("   OK: dist-web built (base /app/)")
+    print("   OK: dist-web-e2e built (base /app/, test server baked in)")
 
 
 class SpaHandler(SimpleHTTPRequestHandler):
@@ -198,13 +204,13 @@ def run():
     httpd = None
 
     try:
-        print("1. Building the production web app (dist-web, base /app/) with test env...")
+        print("1. Building the web app (dist-web-e2e, base /app/) with test env...")
         build_web_app(server_url, f"{mock_base}/authorize/budi")
 
         # Serve dist-web under /app/ like nginx does
         web_root = WORK / "web-root"
         (web_root / "app").mkdir(parents=True, exist_ok=True)
-        shutil.copytree(ROOT / "dist-web", web_root / "app", dirs_exist_ok=True)
+        shutil.copytree(ROOT / "dist-web-e2e", web_root / "app", dirs_exist_ok=True)
         httpd = start_static_server(web_root, web_port)
         H.wait_until("static /app/ responds", lambda: raw_status(app_url) == 200, timeout=10)
         H.wait_until("static /app/assets js responds", lambda: raw_status(f"{web_base}/app/assets/") in (200, 404), timeout=5)

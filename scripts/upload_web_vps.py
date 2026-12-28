@@ -12,6 +12,7 @@ Usage:
 from __future__ import annotations
 
 import os
+import re
 import sys
 
 import paramiko  # type: ignore
@@ -64,6 +65,37 @@ def main() -> int:
             # Ensure the target directory tree exists (sftp mkdir -p equivalent)
             ssh.exec_command(f"mkdir -p {WEB_APP_REMOTE}/icons")[1].channel.recv_exit_status()
             pairs = collect_web_app_files(web_root)
+            # Poison guard: refuse to upload a test/E2E build. The web E2E
+            # bakes VITE_TASKFLOW_SERVER_URL (ephemeral 127.0.0.1 port) and
+            # VITE_GOOGLE_AUTH_ENDPOINT (mock /authorize/budi) into the bundle.
+            # Legit local literals in a clean build are exactly port 8787
+            # (store placeholder default + i18n example), so anything else is
+            # poison. (Once an E2E build overwrote dist-web and production
+            # pointed at a dead 127.0.0.1 test server.)
+            local_url_re = re.compile(r"http://(?:127\.0\.0\.1|localhost)(?::(\d+))?")
+            poisoned: list[str] = []
+            for local, rel in pairs:
+                if not rel.lower().endswith((".js", ".html", ".css")):
+                    continue
+                with open(local, "r", encoding="utf-8", errors="replace") as fh:
+                    body = fh.read()
+                if "/authorize/budi" in body:
+                    poisoned.append(f"{rel}: mock Google authorize endpoint (/authorize/budi) baked in")
+                    continue
+                for m in local_url_re.finditer(body):
+                    port = m.group(1) or "80"
+                    if port != "8787":
+                        poisoned.append(f"{rel}: local server URL {m.group(0)} baked in (test port)")
+                        break
+            if poisoned:
+                for line in poisoned[:5]:
+                    print(f"POISONED: {line}", file=sys.stderr)
+                print(
+                    "ERROR: dist-web looks like a test/E2E build (local test server baked in).\n"
+                    "       Run `pnpm build:web` in a clean shell (no VITE_TASKFLOW_SERVER_URL / VITE_GOOGLE_AUTH_ENDPOINT) and retry.",
+                    file=sys.stderr,
+                )
+                return 1
             for local, rel in pairs:
                 remote = f"{WEB_APP_REMOTE}/{rel}"
                 parent = os.path.dirname(remote)
