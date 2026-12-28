@@ -182,8 +182,8 @@ export function TaskCardVisual({
               >
                 {task.title}
               </p>
-              <div className="mt-1 flex min-w-0 flex-wrap items-center justify-between gap-x-1 gap-y-0.5">
-                <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+              <div className="mt-1 flex flex-nowrap items-center justify-between gap-1">
+                <div className="flex min-w-0 items-center gap-1.5">
                   <span
                     className={cn(
                       "inline-flex items-center gap-1 whitespace-normal [overflow-wrap:anywhere] text-[9.5px] font-semibold leading-none",

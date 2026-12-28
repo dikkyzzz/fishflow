@@ -192,11 +192,11 @@ export const TaskColumn = memo(function TaskColumn({
       {/* Column header */}
       <div
         className={cn(
-          "flex flex-wrap items-center gap-1 gap-y-0.5 shrink-0",
+          "flex items-center gap-1 gap-y-0.5 shrink-0 max-[479px]:flex-wrap",
           dense ? "px-2 py-1" : compact ? "px-2.5 pt-2.5 pb-1.5" : "px-3 pt-2.5 pb-2",
         )}
       >
-        <div className="flex min-w-0 flex-[1_1_auto] items-center gap-1.5">
+        <div className="flex min-w-0 flex-1 items-center gap-1.5 max-[479px]:flex-[1_1_auto]">
           <span className={cn("h-2 w-2 shrink-0 rounded-full", STATUS_DOT[id])} aria-hidden="true" />
 
           {editingTitle ? (
