@@ -21,6 +21,8 @@ Covers:
      switcher has no personal-board item, no window control buttons
   9. Mobile viewport 390x844: board is usable, no horizontal overflow, screenshots
  10. Dark mode toggle works on web (screenshot)
+ 11. Chat reply-to (preview + quoted bubble + jump highlight) and the @mention
+     picker (member list, @Name token, mention highlight) — v1.8.0
 
 Usage:
   python scripts/e2e_web_app.py
@@ -339,14 +341,58 @@ def run():
         time.sleep(0.3)
         print("   OK: Window/tray/shortcut settings hidden; language + theme remain")
 
-        print("11. Session restore: reload keeps the user signed in...")
+        print("11. Chat reply + @mention picker on web...")
+        # The success toasts from checks 8-9 stack at the bottom-right, exactly
+        # over the chat input row — wait for them to disappear, then force-clear.
+        H.wait_until("stale toasts cleared", lambda: cdp.eval("document.querySelectorAll('[data-sonner-toast]').length") == 0, timeout=20)
+        cdp.eval("[...document.querySelectorAll('[data-sonner-toast]')].forEach(t => t.remove())")
+        cdp.click_selector('[data-testid="toggle-collab-panel"]')
+        H.wait_until("collab panel open", lambda: (cdp.eval("document.querySelector('[data-testid=\"collab-panel\"]')?.getAttribute('aria-hidden')") != "true"))
+        cdp.click_selector('[data-testid="panel-tab-chat"]')
+        H.wait_until("chat input visible", lambda: cdp.eval("document.querySelector('[data-testid=\"chat-input\"]') !== null"))
+        # plain message first (the future reply target)
+        cdp.fill_input('[data-testid="chat-input"]', "Rapat papan jam 10 ya")
+        cdp.click_selector('[data-testid="chat-send-button"]')
+        H.wait_until(
+            "first message rendered",
+            lambda: cdp.eval("(() => { const el = [...document.querySelectorAll('[data-testid=\"chat-messages-list\"] [data-message-id]')]; return el.length > 0 && el[el.length-1].textContent.includes('Rapat papan jam 10 ya'); })()"),
+        )
+        # typing "@" opens the member picker listing the group member
+        cdp.fill_input('[data-testid="chat-input"]', "@")
+        H.wait_until("mention popover", lambda: cdp.eval("document.querySelector('[data-testid=\"chat-mention-popover\"]') !== null"))
+        assert cdp.eval("(document.querySelector('[data-testid=\"chat-mention-option\"]')?.textContent || '').includes('Budi Santoso')"), "Mention picker must list the member"
+        cdp.click_selector('[data-testid="chat-mention-option"]')
+        H.wait_until("mention token inserted", lambda: (cdp.eval("document.querySelector('[data-testid=\"chat-input\"]')?.value") or "").startswith("@Budi Santoso"))
+        cdp.fill_input('[data-testid="chat-input"]', "@Budi Santoso tolong cek papan ya")
+        cdp.click_selector('[data-testid="chat-send-button"]')
+        H.wait_until(
+            "mention highlighted in bubble",
+            lambda: cdp.eval("(() => { const m = [...document.querySelectorAll('[data-testid=\"chat-mention\"]')]; return m.length > 0 && m[m.length-1].textContent === '@Budi Santoso'; })()"),
+        )
+        # reply to the first message via the hover reply button
+        cdp.eval("document.querySelector('[data-testid=\"chat-reply-button\"]').click()")
+        H.wait_until("reply preview above input", lambda: cdp.eval("document.querySelector('[data-testid=\"chat-reply-preview\"]') !== null"))
+        assert "Rapat papan jam 10 ya" in (cdp.eval("document.querySelector('[data-testid=\"chat-reply-preview\"]')?.innerText") or ""), "Reply preview must quote the target"
+        cdp.fill_input('[data-testid="chat-input"]', "Siap, saya cek sekarang")
+        cdp.click_selector('[data-testid="chat-send-button"]')
+        H.wait_until(
+            "quoted block in reply bubble",
+            lambda: cdp.eval("(() => { const q = [...document.querySelectorAll('[data-testid=\"chat-quoted\"]')]; return q.length > 0 && q[q.length-1].textContent.includes('Rapat papan jam 10 ya'); })()"),
+        )
+        # clicking the quoted block jumps to and highlights the original message
+        cdp.eval("[...document.querySelectorAll('[data-testid=\"chat-quoted\"]')].pop().click()")
+        H.wait_until("original message highlighted", lambda: cdp.eval("document.querySelector('[data-testid=\"chat-messages-list\"] .ring-2') !== null"))
+        cdp.screenshot("03b-web-chat-reply-mention.png")
+        print("   OK: reply preview + quoted bubble + jump highlight; @mention picker + highlight work")
+
+        print("12. Session restore: reload keeps the user signed in...")
         cdp.call("Page.navigate", {"url": app_url})
         time.sleep(1.0)
         H.wait_until("board after reload", lambda: GROUP_NAME in (cdp.eval("document.querySelector('[data-testid=\"group-switcher-trigger\"]')?.innerText") or ""), timeout=20)
         assert cdp.eval("document.querySelector('[data-testid=\"web-sign-in-google\"]') === null"), "Must not show welcome after session restore"
         print("   OK: Session restored from localStorage; landed back on the group board")
 
-        print("12. Mobile viewport 390x844: no horizontal overflow, board usable...")
+        print("13. Mobile viewport 390x844: no horizontal overflow, board usable...")
         cdp.call(
             "Emulation.setDeviceMetricsOverride",
             {"width": 390, "height": 844, "deviceScaleFactor": 2, "mobile": True},
@@ -359,7 +405,7 @@ def run():
         cdp.screenshot("04-mobile-390-board.png")
         print("   OK: Mobile layout clean at 390x844")
 
-        print("13. Mobile: new task still reachable...")
+        print("14. Mobile: new task still reachable...")
         cdp.click_selector('button[aria-label="Task Baru"]')
         H.wait_until("mobile new task dialog", lambda: cdp.eval("document.getElementById('task-title') !== null"))
         cdp.fill_input("#task-title", "Task Mobile 390px")
@@ -372,7 +418,7 @@ def run():
         cdp.screenshot("05-mobile-task-created.png")
         print("   OK: Task creation works on mobile viewport")
 
-        print("14. Dark mode toggle works on web...")
+        print("15. Dark mode toggle works on web...")
         cdp.call("Input.dispatchKeyEvent", {"type": "keyDown", "key": "Escape", "code": "Escape", "windowsVirtualKeyCode": 27})
         cdp.call("Input.dispatchKeyEvent", {"type": "keyUp", "key": "Escape", "code": "Escape", "windowsVirtualKeyCode": 27})
         time.sleep(0.3)
@@ -383,7 +429,7 @@ def run():
         cdp.screenshot("06-mobile-dark.png")
         print("   OK: Dark mode applied")
 
-        print("15. Logout clears the web session...")
+        print("16. Logout clears the web session...")
         cdp.click_selector('[data-testid="open-settings-button"]')
         H.wait_until("settings open for logout", lambda: (cdp.eval("document.body.innerText") or "").find("Kelola Akun") >= 0)
         time.sleep(0.4)
@@ -397,7 +443,7 @@ def run():
         cdp.screenshot("07-web-logged-out.png")
         print("   OK: Logout returns to the web welcome gate")
 
-        print("\nALL WEB E2E CHECKS PASSED (15 groups)")
+        print("\nALL WEB E2E CHECKS PASSED (16 groups)")
         return 0
     finally:
         if browser_proc:

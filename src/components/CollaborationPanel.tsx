@@ -10,6 +10,7 @@ import {
   MessageSquare,
   Paperclip,
   Pencil,
+  Reply,
   Send,
   Smile,
   Trash2,
@@ -17,7 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
-import type { ChatAttachment, GroupRole } from "@/types";
+import type { ChatAttachment, ChatMessage, GroupRole } from "@/types";
 import { PERSONAL_GROUP_ID } from "@/types";
 import { useGroupStore } from "@/stores/groupStore";
 import { useTaskStore } from "@/stores/taskStore";
@@ -31,6 +32,14 @@ import {
 } from "@/cloud/chatFiles";
 import { canManageGroupWorkflow } from "@/lib/permissions";
 import { computeBoardStats } from "@/lib/stats";
+import {
+  buildMentionSegments,
+  extractMentionIds,
+  filterMembersForPicker,
+  insertMentionToken,
+  mentionQueryAtCaret,
+  type MentionMember,
+} from "@/lib/chatMentions";
 import { cn } from "@/lib/utils";
 import { formatRelativeTimeLocalized, useI18n } from "@/i18n";
 import { useViewport } from "@/lib/useViewport";
@@ -92,6 +101,11 @@ export function CollaborationPanel() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const chatInputRef = useRef<HTMLInputElement>(null);
   const emojiPopoverRef = useRef<HTMLDivElement>(null);
+  // v1.8.0: reply-to + @mention picker state
+  const [replyTarget, setReplyTarget] = useState<ChatMessage | null>(null);
+  const [mentionPicker, setMentionPicker] = useState<{ start: number; query: string; index: number } | null>(null);
+  const [highlightMsgId, setHighlightMsgId] = useState<string | null>(null);
+  const mentionPopoverRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (open && !isCloudBoard) {
@@ -118,6 +132,63 @@ export function CollaborationPanel() {
       if (cur?.previewUrl) URL.revokeObjectURL(cur.previewUrl);
       return null;
     });
+  };
+
+  // v1.8.0: members available for @mentions (group members only).
+  const mentionMembers = useMemo<MentionMember[]>(
+    () => (activeCloudGroup?.members ?? []).map((mb) => ({ id: mb.id, name: mb.name })),
+    [activeCloudGroup],
+  );
+  const mentionCandidates = useMemo(() => {
+    if (!mentionPicker) return [];
+    return filterMembersForPicker(mentionMembers, mentionPicker.query);
+  }, [mentionPicker, mentionMembers]);
+
+  /** Track the active "@query" token while typing. */
+  const updateMentionPicker = (text: string, caret: number) => {
+    const q = mentionQueryAtCaret(text, caret);
+    if (!q) {
+      setMentionPicker(null);
+      return;
+    }
+    setMentionPicker((cur) => (cur ? { ...cur, start: q.start, query: q.query } : { start: q.start, query: q.query, index: 0 }));
+  };
+
+  /** Insert the picked member as "@Name " replacing the active token. */
+  const chooseMention = (member: MentionMember) => {
+    const el = chatInputRef.current;
+    const caret = el?.selectionStart ?? draft.length;
+    const next = insertMentionToken(draft, caret, member.name);
+    if (next.text.length <= 2000) setDraft(next.text);
+    setMentionPicker(null);
+    requestAnimationFrame(() => {
+      el?.focus();
+      el?.setSelectionRange(next.caret, next.caret);
+    });
+  };
+
+  // Close the mention picker on outside click (Escape is handled in onKeyDown)
+  useEffect(() => {
+    if (!mentionPicker) return;
+    const onDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (mentionPopoverRef.current?.contains(target) || chatInputRef.current === target) return;
+      setMentionPicker(null);
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [mentionPicker]);
+
+  /** v1.8.0: jump to the quoted original message and highlight it briefly. */
+  const scrollToMessage = (id: string) => {
+    const el = scrollRef.current?.querySelector(`[data-message-id="${typeof CSS !== "undefined" ? CSS.escape(id) : id}"]`);
+    if (!el) {
+      toast.info(t("chat.originalGone"));
+      return;
+    }
+    el.scrollIntoView({ block: "center", behavior: "smooth" });
+    setHighlightMsgId(id);
+    window.setTimeout(() => setHighlightMsgId((cur) => (cur === id ? null : cur)), 1600);
   };
 
   useEffect(() => {
@@ -190,6 +261,14 @@ export function CollaborationPanel() {
     const clean = draft.trim();
     if (uploadingFile) return;
     if (!clean && !pendingFile) return;
+    // v1.8.0: reply target + @mention ids travel with every send
+    const replyToId = replyTarget?.id ?? null;
+    const mentions = extractMentionIds(draft, mentionMembers);
+    const finishSend = () => {
+      setDraft("");
+      setReplyTarget(null);
+      setMentionPicker(null);
+    };
     if (pendingFile) {
       const { serverUrl, token } = useGroupStore.getState();
       if (!token) {
@@ -204,8 +283,8 @@ export function CollaborationPanel() {
           return;
         }
         const uploaded = await cloudApi.uploadChatFile(serverUrl, token, activeGroupId, prepared);
-        sendChatMessage(clean, { id: uploaded.fileId, name: uploaded.name });
-        setDraft("");
+        sendChatMessage(clean, { id: uploaded.fileId, name: uploaded.name }, { replyToId, mentions });
+        finishSend();
         clearPendingFile();
       } catch (err) {
         toast.error(err instanceof Error && err.message ? `${t("chat.fileUploadFailed")} (${err.message})` : t("chat.fileUploadFailed"));
@@ -214,8 +293,8 @@ export function CollaborationPanel() {
       }
       return;
     }
-    sendChatMessage(clean);
-    setDraft("");
+    sendChatMessage(clean, null, { replyToId, mentions });
+    finishSend();
   };
 
   return (
@@ -328,7 +407,7 @@ export function CollaborationPanel() {
                         data-message-id={m.id}
                         data-sender={m.userName}
                         data-sender-role={senderRole ?? undefined}
-                        className={cn("flex flex-col gap-1", mine ? "items-end" : "items-start")}
+                        className={cn("group flex flex-col gap-1", mine ? "items-end" : "items-start")}
                       >
                         <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] text-muted-foreground px-0.5 max-w-[96%]">
                           <span className="font-semibold text-foreground/90 truncate max-w-[130px]">
@@ -336,17 +415,50 @@ export function CollaborationPanel() {
                           </span>
                           {senderRole && <RoleBadge role={senderRole} compact />}
                           <span className="shrink-0 text-[10px]">{formatRelativeTimeLocalized(m.createdAt)}</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setReplyTarget(m);
+                              chatInputRef.current?.focus();
+                            }}
+                            aria-label={t("chat.reply")}
+                            title={t("chat.reply")}
+                            data-testid="chat-reply-button"
+                            className="rounded p-0.5 text-muted-foreground/60 opacity-60 transition-opacity hover:bg-accent hover:text-[#0284c7] hover:opacity-100 focus:opacity-100 cursor-pointer group-hover:opacity-100 dark:hover:text-[#38bdf8]"
+                          >
+                            <Reply className="h-3 w-3" />
+                          </button>
                         </div>
                         <div
                           className={cn(
                             "max-w-[92%] rounded-md border text-xs leading-relaxed break-words [overflow-wrap:anywhere]",
                             m.text ? "px-2.5 py-1.5" : "p-1",
                             !atts.length && "whitespace-pre-wrap",
+                            highlightMsgId === m.id && "ring-2 ring-[#0284c7]/60 dark:ring-[#38bdf8]/60",
                             mine
                               ? "border-[#0284c7]/40 border-l-[3px] border-l-[#0284c7] bg-[#f0f9ff] text-foreground dark:border-[#38bdf8]/40 dark:border-l-[#38bdf8] dark:bg-[#0284c7]/15"
                               : "border-border border-l-[3px] border-l-[#0284c7] bg-white text-foreground dark:bg-card",
                           )}
                         >
+                          {m.replyTo && (
+                            <button
+                              type="button"
+                              onClick={() => scrollToMessage(m.replyTo!.id)}
+                              data-testid="chat-quoted"
+                              title={m.replyTo.userName}
+                              className={cn(
+                                "mb-1 flex max-w-full items-center gap-1.5 rounded border-l-2 px-1.5 py-0.5 text-left cursor-pointer",
+                                mine ? "border-l-[#0369a1]/60 bg-[#0369a1]/5 dark:border-l-[#7dd3fc]/60 dark:bg-[#7dd3fc]/5" : "border-l-[#0284c7] bg-muted/60",
+                              )}
+                            >
+                              <span className="shrink-0 max-w-[100px] truncate text-[10px] font-semibold text-[#0369a1] dark:text-[#7dd3fc]">
+                                {m.replyTo.userName}
+                              </span>
+                              <span className="min-w-0 flex-1 truncate text-[10.5px] text-muted-foreground">
+                                {m.replyTo.text || t("chat.attachmentMessage")}
+                              </span>
+                            </button>
+                          )}
                           {imageAtt && (
                             <ChatImageThumb
                               fileId={imageAtt.id}
@@ -357,7 +469,28 @@ export function CollaborationPanel() {
                           {fileAtts.map((f) => (
                             <ChatFileCard key={f.id} fileId={f.id} name={f.name} size={f.size} />
                           ))}
-                          {m.text && <span className={atts.length ? "block pt-1" : undefined}>{m.text}</span>}
+                          {m.text && (
+                            <span className={atts.length ? "block pt-1" : undefined}>
+                              {buildMentionSegments(m.text, mentionMembers).map((seg, i) =>
+                                seg.mentionId ? (
+                                  <span
+                                    key={`${seg.mentionId}-${i}`}
+                                    data-testid="chat-mention"
+                                    className={cn(
+                                      "font-semibold underline decoration-2 underline-offset-2",
+                                      mine
+                                        ? "text-[#0369a1] decoration-[#0369a1]/50 dark:text-[#7dd3fc] dark:decoration-[#7dd3fc]/50"
+                                        : "text-[#0284c7] decoration-[#0284c7]/50 dark:text-[#38bdf8] dark:decoration-[#38bdf8]/50",
+                                    )}
+                                  >
+                                    {seg.text}
+                                  </span>
+                                ) : (
+                                  <span key={`p-${i}`}>{seg.text}</span>
+                                ),
+                              )}
+                            </span>
+                          )}
                         </div>
                       </div>
                     );
@@ -365,6 +498,30 @@ export function CollaborationPanel() {
                 </div>
 
                 <form onSubmit={submitChat} className="border-t border-border p-2.5 space-y-2 shrink-0 bg-card">
+                  {replyTarget && (
+                    <div
+                      className="flex items-center gap-2 rounded-md border border-l-[3px] border-l-[#0284c7] border-border bg-muted/40 p-1.5"
+                      data-testid="chat-reply-preview"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[10px] font-semibold text-[#0284c7] dark:text-[#38bdf8] truncate">
+                          {t("chat.replyingTo", { name: replyTarget.userName })}
+                        </p>
+                        <p className="text-[11px] text-muted-foreground truncate">
+                          {replyTarget.text || t("chat.attachmentMessage")}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setReplyTarget(null)}
+                        aria-label={t("chat.replyCancel")}
+                        data-testid="chat-reply-cancel"
+                        className="rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-destructive cursor-pointer"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  )}
                   {pendingFile && (
                     <div
                       className="flex items-center gap-2 rounded-md border border-border bg-muted/40 p-1.5"
@@ -403,6 +560,39 @@ export function CollaborationPanel() {
                     }}
                   />
                   <div className="relative flex items-center gap-1.5">
+                    {mentionPicker && mentionCandidates.length > 0 && (
+                      <div
+                        ref={mentionPopoverRef}
+                        data-testid="chat-mention-popover"
+                        className="absolute bottom-full left-0 mb-2 z-30 w-[240px] rounded-lg border border-border bg-card p-1 shadow-lg"
+                      >
+                        <p className="px-1.5 pb-0.5 pt-0.5 text-[10px] font-medium text-muted-foreground">
+                          {t("chat.mentionTitle")}
+                        </p>
+                        <div className="max-h-[148px] overflow-y-auto kanban-scroll">
+                          {mentionCandidates.map((cand, i) => (
+                            <button
+                              key={cand.id}
+                              type="button"
+                              onMouseDown={(e) => {
+                                e.preventDefault();
+                                chooseMention(cand);
+                              }}
+                              onMouseEnter={() => setMentionPicker((cur) => (cur ? { ...cur, index: i } : cur))}
+                              data-testid="chat-mention-option"
+                              data-mention-name={cand.name}
+                              className={cn(
+                                "flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-left text-xs cursor-pointer",
+                                i === mentionPicker.index ? "bg-accent" : "hover:bg-accent/60",
+                              )}
+                            >
+                              <Avatar name={cand.name} picture="" size={20} />
+                              <span className="min-w-0 flex-1 truncate">{cand.name}</span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                     {emojiOpen && (
                       <div
                         ref={emojiPopoverRef}
@@ -455,9 +645,40 @@ export function CollaborationPanel() {
                       ref={chatInputRef}
                       type="text"
                       value={draft}
-                      onChange={(e) => setDraft(e.target.value)}
+                      onChange={(e) => {
+                        setDraft(e.target.value);
+                        updateMentionPicker(e.target.value, e.target.selectionStart ?? e.target.value.length);
+                      }}
+                      onClick={(e) => updateMentionPicker(draft, e.currentTarget.selectionStart ?? draft.length)}
                       onPaste={onChatPaste}
                       onKeyDown={(e) => {
+                        // v1.8.0: @mention picker keyboard navigation wins over send
+                        if (mentionPicker && mentionCandidates.length > 0) {
+                          if (e.key === "ArrowDown") {
+                            e.preventDefault();
+                            setMentionPicker((cur) =>
+                              cur ? { ...cur, index: (cur.index + 1) % mentionCandidates.length } : cur,
+                            );
+                            return;
+                          }
+                          if (e.key === "ArrowUp") {
+                            e.preventDefault();
+                            setMentionPicker((cur) =>
+                              cur ? { ...cur, index: (cur.index - 1 + mentionCandidates.length) % mentionCandidates.length } : cur,
+                            );
+                            return;
+                          }
+                          if (e.key === "Enter" || e.key === "Tab") {
+                            e.preventDefault();
+                            chooseMention(mentionCandidates[mentionPicker.index] ?? mentionCandidates[0]);
+                            return;
+                          }
+                          if (e.key === "Escape") {
+                            e.preventDefault();
+                            setMentionPicker(null);
+                            return;
+                          }
+                        }
                         if (e.key === "Enter" && !e.shiftKey) {
                           e.preventDefault();
                           void submitChat();

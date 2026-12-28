@@ -14,7 +14,7 @@ import {
   normalizeServerUrl,
   saveStoredSession,
 } from "@/db/cloudAuth";
-import { cloudApi } from "@/cloud/http";
+import { cloudApi, CloudApiError } from "@/cloud/http";
 import {
   readPendingJoinCode,
   storeLoginError,
@@ -64,7 +64,8 @@ async function handleWebOAuthCallback(): Promise<void> {
 
   const { code, verifier, serverUrl, redirectUri } = parsed.callback;
   const base = normalizeServerUrl(serverUrl) || DEFAULT_CLOUD_SERVER_URL;
-  try {
+
+  const exchange = async (): Promise<void> => {
     const clientId = await resolveWebClientId(base);
     const { token, user } = await cloudApi.loginWithCode(base, {
       code,
@@ -73,9 +74,38 @@ async function handleWebOAuthCallback(): Promise<void> {
       clientId,
     });
     await saveStoredSession({ token, user, serverUrl: base });
+  };
+
+  try {
+    await exchange();
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    storeLoginError(`Login Google gagal: ${message.slice(0, 200)}`);
+    // The server answered with a real HTTP error (bad code, rate limit, …) —
+    // retrying cannot help, surface the message directly.
+    if (err instanceof CloudApiError && err.status !== 0) {
+      storeLoginError(`Login Google gagal: ${String(err.message).slice(0, 200)}`);
+      return;
+    }
+    // v1.8.0: network-level failure (server restart / tunnel blip). The Google
+    // code is still valid because the failed request never reached the server —
+    // retry up to 3 attempts with a short pause before giving up.
+    let lastErr: unknown = err;
+    let ok = false;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 900));
+      try {
+        await exchange();
+        ok = true;
+        break;
+      } catch (retryErr) {
+        lastErr = retryErr;
+        if (retryErr instanceof CloudApiError && retryErr.status !== 0) break;
+      }
+    }
+    if (ok) return;
+    const detail = lastErr instanceof Error ? lastErr.message : String(lastErr);
+    storeLoginError(
+      `Login Google gagal: tidak dapat menghubungi server cloud. Periksa koneksi internet Anda lalu coba lagi dari halaman login. (${detail.slice(0, 120)})`,
+    );
   }
 }
 

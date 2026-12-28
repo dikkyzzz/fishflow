@@ -158,6 +158,8 @@ export const cloudApi = {
         imageFileId?: string | null;
         imageName?: string | null;
         attachments?: ChatAttachment[] | null;
+        replyTo?: { id: string; userId: string; userName: string; text: string } | null;
+        mentions?: string[] | null;
         createdAt: string;
       }>;
     }>(baseUrl, `/groups/${encodeURIComponent(groupId)}/messages?limit=200`, { token }),

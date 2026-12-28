@@ -851,7 +851,7 @@ test("v1.3.0 Mandatory Completion Proof: atomic task.complete, proof files ACL, 
   const viewer = await loginAs("proof-viewer", "Pengamat Bukti");
 
   const healthVersion = String((await api("GET", "/health")).body.version);
-  assert.ok(["1.3.", "1.4.", "1.5.", "1.6.", "1.7."].some((p) => healthVersion.startsWith(p)), `server /health version must be 1.3.x+, got ${healthVersion}`);
+  assert.ok(/^1\.(3|4|5|6|7|8|9|\d{2,})\./.test(healthVersion), `server /health version must be 1.3.x+, got ${healthVersion}`);
 
   const created = await api("POST", "/groups", owner.token, { name: "Tim Bukti Wajib" });
   assert.equal(created.status, 201);
@@ -1792,6 +1792,91 @@ test("v1.7.0 chat files: any-type upload, safe serving, WS + history attachments
     );
     const received3 = await wsOwner.waitFor((m) => m.type === "chat-message" && m.message.clientId === "file-client-3");
     assert.equal(received3.message.attachments.length, 0, "file of another uploader must be dropped");
+  } finally {
+    await wsOwner.close();
+    await wsMember.close();
+  }
+});
+
+test("v1.8.0 chat reply + @mentions: replyTo snapshot in WS + history, cross-group reply rejected, mention ids validated", async () => {
+  const owner = await loginAs("reply-owner", "Pemilik Balasan");
+  const member = await loginAs("reply-member", "Anggota Balasan");
+  const outsider = await loginAs("reply-outsider", "Orang Luar Balasan");
+  const group = (await api("POST", "/groups", owner.token, { name: "Tim Balasan" })).body.group;
+  assert.equal((await api("POST", "/groups/join", member.token, { code: group.code })).status, 200);
+
+  const wsOwner = await connectWs(owner.token, "reply-owner-ws");
+  const wsMember = await connectWs(member.token, "reply-member-ws");
+  try {
+    // 1. Owner sends the original message
+    wsOwner.send(
+      JSON.stringify({ type: "chat-send", groupId: group.id, text: "Rapat besok jam 10 ya", clientId: "reply-client-0" }),
+    );
+    const original = await wsMember.waitFor((m) => m.type === "chat-message" && m.message.clientId === "reply-client-0");
+
+    // 2. Member replies with replyToId + mentions (spoofed outsider/non-member ids included)
+    wsMember.send(
+      JSON.stringify({
+        type: "chat-send",
+        groupId: group.id,
+        text: `Siap @${owner.user.name}! (dan @Orang Luar Balasan)`,
+        replyToId: original.message.id,
+        mentions: [owner.user.id, outsider.user.id, "tidak-ada-id"],
+        clientId: "reply-client-1",
+      }),
+    );
+    const reply = await wsOwner.waitFor((m) => m.type === "chat-message" && m.message.clientId === "reply-client-1");
+    assert.ok(reply.message.replyTo, "replyTo snapshot must be present");
+    assert.equal(reply.message.replyTo.id, original.message.id);
+    assert.equal(reply.message.replyTo.userName, "Pemilik Balasan");
+    assert.equal(reply.message.replyTo.text, "Rapat besok jam 10 ya");
+    assert.deepEqual(reply.message.mentions, [owner.user.id], "only real member ids survive");
+
+    // 3. History carries the same snapshot + mentions (GET /messages has no clientId)
+    const history = await api("GET", `/groups/${group.id}/messages`, member.token);
+    const histReply = history.body.messages.find((m) => m.replyTo && m.replyTo.id === original.message.id);
+    assert.ok(histReply, "reply snapshot present in history");
+    assert.equal(histReply.replyTo.userName, "Pemilik Balasan");
+    assert.equal(histReply.replyTo.text, "Rapat besok jam 10 ya");
+    assert.deepEqual(histReply.mentions, [owner.user.id]);
+
+    // 4. Unknown replyToId → message is sent without a reply block (not an error)
+    wsMember.send(
+      JSON.stringify({
+        type: "chat-send",
+        groupId: group.id,
+        text: "balas ke yang hilang",
+        replyToId: "tidak-ada-pesan",
+        clientId: "reply-client-2",
+      }),
+    );
+    const orphan = await wsOwner.waitFor((m) => m.type === "chat-message" && m.message.clientId === "reply-client-2");
+    assert.equal(orphan.message.replyTo, null);
+
+    // 5. Replying across groups is rejected: the target must live in the SAME group
+    const group2 = (await api("POST", "/groups", owner.token, { name: "Tim Lain" })).body.group;
+    const wsOwner2 = await connectWs(owner.token, "reply-owner-ws-2");
+    try {
+      wsOwner2.send(
+        JSON.stringify({ type: "chat-send", groupId: group2.id, text: "pesan grup lain", clientId: "reply-client-3" }),
+      );
+      const other = await wsOwner2.waitFor((m) => m.type === "chat-message" && m.message.clientId === "reply-client-3");
+      assert.equal(other.message.groupId, group2.id);
+
+      wsOwner.send(
+        JSON.stringify({
+          type: "chat-send",
+          groupId: group.id,
+          text: "coba reply lintas grup",
+          replyToId: other.message.id,
+          clientId: "reply-client-4",
+        }),
+      );
+      const cross = await wsOwner2.waitFor((m) => m.type === "chat-message" && m.message.clientId === "reply-client-4");
+      assert.equal(cross.message.replyTo, null, "cross-group replyTo must be dropped");
+    } finally {
+      await wsOwner2.close();
+    }
   } finally {
     await wsOwner.close();
     await wsMember.close();

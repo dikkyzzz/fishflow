@@ -322,6 +322,8 @@ export const id = {
       "4. Salin Client ID ke pengaturan ini (atau set sebagai GOOGLE_CLIENT_ID saat menjalankan server cloud).",
     serverUnreachable:
       "Server cloud belum terhubung. Jalankan server dengan `pnpm server:start` (lokal) atau isi URL server cloud Anda.",
+    serverUnreachableWeb:
+      "Tidak dapat menghubungi server cloud FishFlow. Periksa koneksi internet Anda, tunggu sebentar, lalu coba lagi.",
     connected: "Terhubung ke server cloud",
     localModeHint:
       "Papan Pribadi tetap bisa dipakai offline tanpa login. Login Google diperlukan untuk masuk ke Grup Cloud.",
@@ -639,6 +641,13 @@ export const id = {
     emoji: "Tambahkan emoji",
     imageViewFull: "Lihat gambar penuh",
     imageLoadFailed: "Gagal memuat gambar",
+    reply: "Balas pesan ini",
+    replyingTo: "Membalas {name}",
+    replyCancel: "Batalkan balasan",
+    attachmentMessage: "[Lampiran]",
+    originalGone: "Pesan asli tidak ada dalam riwayat yang dimuat",
+    mentionTitle: "Sebut anggota",
+    mentionToast: "{name} menyebut Anda",
   },
 } as const;
 
@@ -970,6 +979,8 @@ export const en: Messages = {
       "4. Copy the Client ID into this setting (or set GOOGLE_CLIENT_ID when starting the cloud server).",
     serverUnreachable:
       "Cloud server not connected. Start it locally with `pnpm server:start` or enter your cloud server URL.",
+    serverUnreachableWeb:
+      "Could not reach the FishFlow cloud server. Check your internet connection, wait a moment, then try again.",
     connected: "Connected to cloud server",
     localModeHint:
       "Your Personal board works offline without signing in. Google sign-in is required to join Cloud Groups.",
@@ -1285,5 +1296,12 @@ export const en: Messages = {
     emoji: "Add emoji",
     imageViewFull: "View full image",
     imageLoadFailed: "Failed to load image",
+    reply: "Reply to this message",
+    replyingTo: "Replying to {name}",
+    replyCancel: "Cancel reply",
+    attachmentMessage: "[Attachment]",
+    originalGone: "The original message is not in the loaded history",
+    mentionTitle: "Mention a member",
+    mentionToast: "{name} mentioned you",
   },
 };

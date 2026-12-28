@@ -292,6 +292,31 @@ export function createTaskFlowServer(options = {}) {
     return [];
   }
 
+  // v1.8.0: quoted-message snapshot of a chat message row (may be null).
+  function parseChatReply(m) {
+    if (!m.reply_to_id || !m.reply_json) return null;
+    try {
+      const snap = JSON.parse(m.reply_json);
+      if (snap && snap.id) {
+        return { id: String(snap.id), userId: String(snap.userId || ""), userName: String(snap.userName || ""), text: String(snap.text || "") };
+      }
+    } catch {
+      // corrupt snapshot → treat as no reply
+    }
+    return null;
+  }
+
+  // v1.8.0: mentioned member userIds of a chat message row.
+  function parseChatMentions(m) {
+    try {
+      const arr = JSON.parse(m.mentions_json || "[]");
+      if (Array.isArray(arr)) return arr.filter((x) => typeof x === "string").slice(0, 10);
+    } catch {
+      // ignore
+    }
+    return [];
+  }
+
   // v1.6.0: every user owns exactly one cloud personal board (kind = "personal").
   // Auto-provisioned on login and lazily on GET /groups for existing users.
   // Personal boards are not joinable, have hidden codes, and proof/approval off.
@@ -1158,7 +1183,7 @@ export function createTaskFlowServer(options = {}) {
 
       // Public endpoints
       if (method === "GET" && pathname === "/health") {
-        return sendHttp(res, 200, { ok: true, service: "fishflow-cloud", version: "1.7.1", time: nowIso() });
+        return sendHttp(res, 200, { ok: true, service: "fishflow-cloud", version: "1.8.0", time: nowIso() });
       }
       if (method === "GET" && pathname === "/config") {
         return sendHttp(res, 200, {
@@ -1418,6 +1443,8 @@ export function createTaskFlowServer(options = {}) {
               imageFileId: m.image_file_id || null,
               imageName: m.image_name || null,
               attachments: parseChatAttachments(m),
+              replyTo: parseChatReply(m),
+              mentions: parseChatMentions(m),
               createdAt: m.created_at,
             })),
           });
@@ -1915,6 +1942,31 @@ export function createTaskFlowServer(options = {}) {
                 ]
               : [];
             const isImageAtt = Boolean(attFile) && String(attFile.mime || "").startsWith("image/");
+            // v1.8.0: optional reply-to. The target must be an existing message
+            // of the SAME group; a snapshot is stored so the quoted preview
+            // survives the original message being deleted or aged out.
+            let replyTo = null;
+            const rawReplyId = typeof msg.replyToId === "string" ? msg.replyToId : "";
+            if (rawReplyId) {
+              const target = db
+                .prepare("SELECT id, user_id, user_name, text FROM chat_messages WHERE id = ? AND group_id = ?")
+                .get(rawReplyId.slice(0, 80), groupId);
+              if (target) {
+                replyTo = {
+                  id: target.id,
+                  userId: target.user_id,
+                  userName: target.user_name,
+                  text: String(target.text || "").slice(0, 800),
+                };
+              }
+            }
+            // v1.8.0: mentions — only real, current member userIds are kept so
+            // the "X menyebut Anda" toast can never be spoofed for strangers.
+            const rawMentions = Array.isArray(msg.mentions) ? msg.mentions : [];
+            const memberIds = new Set(
+              db.prepare("SELECT user_id FROM members WHERE group_id = ?").all(groupId).map((r) => r.user_id),
+            );
+            const mentions = [...new Set(rawMentions.filter((x) => typeof x === "string" && memberIds.has(x)))].slice(0, 10);
             const message = {
               id: uid(),
               groupId,
@@ -1926,12 +1978,14 @@ export function createTaskFlowServer(options = {}) {
               imageFileId: isImageAtt ? attFile.id : null,
               imageName: isImageAtt ? attFile.name : null,
               attachments,
+              replyTo,
+              mentions,
               clientId: clientId || null,
               createdAt: nowIso(),
             };
             db.prepare(
-              `INSERT INTO chat_messages (id, group_id, user_id, user_name, user_picture, text, created_at, user_role, image_file_id, image_name, attachment_json)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              `INSERT INTO chat_messages (id, group_id, user_id, user_name, user_picture, text, created_at, user_role, image_file_id, image_name, attachment_json, reply_to_id, reply_json, mentions_json)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             ).run(
               message.id,
               groupId,
@@ -1944,6 +1998,9 @@ export function createTaskFlowServer(options = {}) {
               message.imageFileId,
               message.imageName,
               JSON.stringify(attachments),
+              replyTo ? replyTo.id : null,
+              replyTo ? JSON.stringify(replyTo) : null,
+              JSON.stringify(mentions),
             );
             if (attFile) {
               db.prepare("UPDATE chat_files SET attached_message_id = ? WHERE id = ?").run(message.id, attFile.id);

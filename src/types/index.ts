@@ -248,7 +248,19 @@ export interface ChatMessage {
   imageName?: string | null;
   /** v1.7.0: one attachment of any type ≤2 MB (stored server-side, member-only URL). */
   attachments?: ChatAttachment[] | null;
+  /** v1.8.0: quoted snapshot of the message this one replies to (survives original deletion). */
+  replyTo?: ChatReplySnapshot | null;
+  /** v1.8.0: userIds of group members mentioned as @Name in the text. */
+  mentions?: string[] | null;
   createdAt: string;
+}
+
+/** v1.8.0: denormalized snapshot of the quoted message stored by the server. */
+export interface ChatReplySnapshot {
+  id: string;
+  userId: string;
+  userName: string;
+  text: string;
 }
 
 /** v1.7.0: a chat attachment referenced by its member-only file id. */

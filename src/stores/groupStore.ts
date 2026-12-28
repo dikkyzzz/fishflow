@@ -107,7 +107,11 @@ interface GroupStoreState {
   selectCloudGroup: (groupId: string) => Promise<void>;
   importPersonalTasksToActiveGroup: () => Promise<number>;
 
-  sendChatMessage: (text: string, attachment?: { id: string; name: string } | null) => void;
+  sendChatMessage: (
+    text: string,
+    attachment?: { id: string; name: string } | null,
+    options?: { replyToId?: string | null; mentions?: string[] },
+  ) => void;
   /** v1.6.0: set group description (owner/lead only; server enforced). */
   setGroupDescription: (groupId: string, description: string) => Promise<boolean>;
   markChatRead: () => void;
@@ -352,10 +356,20 @@ function connectWebSocket(set: (partial: Partial<GroupStoreState>) => void, get:
               ? t("chat.imageToast")
               : t("chat.fileToast")
             : "";
-          toast.message(m.userName, {
-            description: m.text.slice(0, 120) || attToast,
-            duration: 3500,
-          });
+          const body = m.text.slice(0, 120) || attToast;
+          // v1.8.0: @mention gets its own, more prominent toast.
+          const mentionedMe = Array.isArray(m.mentions) && Boolean(get().user?.id) && m.mentions.includes(get().user!.id);
+          if (mentionedMe) {
+            toast.message(t("chat.mentionToast", { name: m.userName }), {
+              description: body,
+              duration: 6000,
+            });
+          } else {
+            toast.message(m.userName, {
+              description: body,
+              duration: 3500,
+            });
+          }
         }
         break;
       }
@@ -769,20 +783,28 @@ export const useGroupStore = create<GroupStoreState>((set, get) => ({
   },
 
   checkServerConnection: async () => {
-    try {
-      await cloudApi.health(get().serverUrl);
-      const cfg = await cloudApi.getConfig(get().serverUrl);
-      set({
-        serverReachable: true,
-        oauthConfiguredOnServer: cfg.oauthConfigured,
-        googleClientId: cfg.googleClientId || get().googleClientId,
-        googleWebClientId: cfg.googleWebClientId || get().googleWebClientId,
-      });
-      return true;
-    } catch {
-      set({ serverReachable: false });
-      return false;
+    // v1.8.0: tolerate brief server restarts / tunnel blips — 3 tries, 600 ms
+    // apart, so a 2-second container restart during a deploy no longer breaks
+    // the login flow with "server unreachable".
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        await cloudApi.health(get().serverUrl);
+        const cfg = await cloudApi.getConfig(get().serverUrl);
+        set({
+          serverReachable: true,
+          oauthConfiguredOnServer: cfg.oauthConfigured,
+          googleClientId: cfg.googleClientId || get().googleClientId,
+          googleWebClientId: cfg.googleWebClientId || get().googleWebClientId,
+        });
+        return true;
+      } catch {
+        set({ serverReachable: false });
+        if (attempt < 2) {
+          await new Promise<void>((resolve) => setTimeout(resolve, 600));
+        }
+      }
     }
+    return false;
   },
 
   signInWithGoogle: async () => {
@@ -795,7 +817,10 @@ export const useGroupStore = create<GroupStoreState>((set, get) => ({
       if (!clientId) {
         const reachable = await get().checkServerConnection();
         if (!reachable) {
-          toast.error(t("auth.loginFailed"), { description: t("auth.serverUnreachable") });
+          toast.error(t("auth.loginFailed"), {
+            // v1.8.0: on web the "run pnpm server:start" hint makes no sense
+            description: isWebRuntime() ? t("auth.serverUnreachableWeb") : t("auth.serverUnreachable"),
+          });
           return false;
         }
         clientId = (isWebRuntime() ? get().googleWebClientId : get().googleClientId).trim();
@@ -856,6 +881,12 @@ export const useGroupStore = create<GroupStoreState>((set, get) => ({
       return true;
     } catch (err) {
       set({ signingIn: false });
+      // v1.8.0: a network-level failure (status 0) on web reads as a connection
+      // problem, not a dev hint — show a friendly, actionable message.
+      if (err instanceof CloudApiError && err.status === 0 && isWebRuntime()) {
+        toast.error(t("auth.loginFailed"), { description: t("auth.serverUnreachableWeb") });
+        return false;
+      }
       const msg = err instanceof Error ? err.message : String(err);
       if (!msg.includes("dibatalkan oleh pengguna")) {
         toast.error(t("auth.loginFailed"), { description: msg });
@@ -1238,7 +1269,7 @@ export const useGroupStore = create<GroupStoreState>((set, get) => ({
     return localTasks.length;
   },
 
-  sendChatMessage: (text, attachment) => {
+  sendChatMessage: (text, attachment, options) => {
     const clean = text.trim().slice(0, 2000);
     const { activeGroupId, user } = get();
     if (!clean && !attachment) return;
@@ -1252,6 +1283,9 @@ export const useGroupStore = create<GroupStoreState>((set, get) => ({
           groupId: activeGroupId,
           text: clean,
           file: attachment ? { id: attachment.id, name: attachment.name } : null,
+          // v1.8.0: reply-to + @mentions (server validates both)
+          replyToId: options?.replyToId || null,
+          mentions: options?.mentions && options.mentions.length ? options.mentions : null,
           clientId,
         }),
       );

@@ -131,6 +131,18 @@ export function openDatabase(dbPath) {
   if (!chatCols.includes("attachment_json")) {
     db.exec("ALTER TABLE chat_messages ADD COLUMN attachment_json TEXT NOT NULL DEFAULT '[]'");
   }
+  // v1.8.0: reply-to + mentions. reply_json snapshots the quoted message
+  // ({ id, userId, userName, text }) so replies survive original deletion;
+  // mentions_json lists member userIds referenced as @Name in the text.
+  if (!chatCols.includes("reply_to_id")) {
+    db.exec("ALTER TABLE chat_messages ADD COLUMN reply_to_id TEXT");
+  }
+  if (!chatCols.includes("reply_json")) {
+    db.exec("ALTER TABLE chat_messages ADD COLUMN reply_json TEXT");
+  }
+  if (!chatCols.includes("mentions_json")) {
+    db.exec("ALTER TABLE chat_messages ADD COLUMN mentions_json TEXT NOT NULL DEFAULT '[]'");
+  }
 
   // v1.7.0: chat_images becomes chat_files (generic attachments, any file type).
   // Renaming preserves every uploaded blob from v1.6.0.
