@@ -1158,7 +1158,7 @@ export function createTaskFlowServer(options = {}) {
 
       // Public endpoints
       if (method === "GET" && pathname === "/health") {
-        return sendHttp(res, 200, { ok: true, service: "fishflow-cloud", version: "1.7.0", time: nowIso() });
+        return sendHttp(res, 200, { ok: true, service: "fishflow-cloud", version: "1.7.1", time: nowIso() });
       }
       if (method === "GET" && pathname === "/config") {
         return sendHttp(res, 200, {

@@ -1,6 +1,6 @@
 [package]
 name = "fishflow"
-version = "1.7.0"
+version = "1.7.1"
 description = "FishFlow — floating Kanban desktop widget"
 authors = ["FishFlow"]
 edition = "2021"

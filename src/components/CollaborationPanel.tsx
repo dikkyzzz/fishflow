@@ -862,7 +862,8 @@ function ChatFileCard({ fileId, name, size }: { fileId: string; name: string; si
     }
     setBusy(true);
     try {
-      await downloadChatFile(serverUrl, token, activeGroupId, fileId, name);
+      const saved = await downloadChatFile(serverUrl, token, activeGroupId, fileId, name);
+      if (saved) toast.success(t("chat.fileSaved"));
     } catch {
       toast.error(t("chat.fileLoadFailed"));
     } finally {
@@ -897,10 +898,31 @@ function ChatFileCard({ fileId, name, size }: { fileId: string; name: string; si
 
 /** v1.6.0: full-size chat image viewer (portal overlay, Esc/click to close). */
 function ChatImageLightbox({ fileId, name, onClose }: { fileId: string; name: string; onClose: () => void }) {
+  const { t } = useI18n();
   const serverUrl = useGroupStore((s) => s.serverUrl);
   const token = useGroupStore((s) => s.token);
   const activeGroupId = useGroupStore((s) => s.activeGroupId);
   const [url, setUrl] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  // v1.7.1: save the image via the same mechanism as file downloads (native
+  // Save As dialog on desktop — WebView2 blocks anchor downloads).
+  const onSave = async () => {
+    if (saving) return;
+    if (!token) {
+      toast.error(t("chat.fileLoadFailed"));
+      return;
+    }
+    setSaving(true);
+    try {
+      const saved = await downloadChatFile(serverUrl, token, activeGroupId, fileId, name);
+      if (saved) toast.success(t("chat.fileSaved"));
+    } catch {
+      toast.error(t("chat.fileLoadFailed"));
+    } finally {
+      setSaving(false);
+    }
+  };
 
   useEffect(() => {
     let alive = true;
@@ -940,13 +962,26 @@ function ChatImageLightbox({ fileId, name, onClose }: { fileId: string; name: st
         <div className="h-40 w-40 animate-pulse rounded bg-white/20" />
       )}
       <p className="max-w-full truncate text-[11px] text-white/80">{name}</p>
-      <button
-        type="button"
-        onClick={onClose}
-        className="rounded-md bg-white/10 px-3 py-1 text-[11px] text-white hover:bg-white/20 cursor-pointer"
-      >
-        ✕
-      </button>
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => void onSave()}
+          disabled={saving}
+          aria-label={t("chat.fileDownload")}
+          title={t("chat.fileDownload")}
+          data-testid="chat-image-save"
+          className="inline-flex items-center gap-1.5 rounded-md bg-white/10 px-3 py-1 text-[11px] text-white hover:bg-white/20 disabled:opacity-50 cursor-pointer"
+        >
+          <Download className="h-3.5 w-3.5" /> {t("chat.fileDownload")}
+        </button>
+        <button
+          type="button"
+          onClick={onClose}
+          className="rounded-md bg-white/10 px-3 py-1 text-[11px] text-white hover:bg-white/20 cursor-pointer"
+        >
+          ✕
+        </button>
+      </div>
     </div>,
     document.body,
   );

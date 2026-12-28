@@ -1,3 +1,6 @@
+import { invoke } from "@tauri-apps/api/core";
+import { save } from "@tauri-apps/plugin-dialog";
+import { isTauriRuntime } from "@/db/client";
 import { normalizeServerUrl } from "@/db/cloudAuth";
 import { arrayBufferToBase64 } from "@/desktop/proofFiles";
 
@@ -62,21 +65,35 @@ export function chatFileObjectUrl(
   return promise;
 }
 
-/** Download a chat file via an authorized fetch + temporary object URL anchor. */
+/**
+ * Download a chat file via an authorized fetch.
+ * - Desktop (WebView2): `<a download>` is silently blocked by the webview, so
+ *   we use the native Save As dialog + `save_proof_file` — the same proven
+ *   mechanism as completion-proof and CSV downloads. Resolves false when the
+ *   user cancels the dialog.
+ * - Web: blob object URL + anchor click.
+ */
 export async function downloadChatFile(
   serverUrl: string,
   token: string,
   groupId: string,
   fileId: string,
   name: string,
-): Promise<void> {
+): Promise<boolean> {
   const base = normalizeServerUrl(serverUrl);
   const res = await fetch(
     `${base}/groups/${encodeURIComponent(groupId)}/chat-files/${encodeURIComponent(fileId)}`,
     { headers: { Authorization: `Bearer ${token}` } },
   );
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const blob = await res.blob();
+  const buf = await res.arrayBuffer();
+  if (isTauriRuntime()) {
+    const dest = await save({ defaultPath: name || "file", title: "Simpan berkas chat" });
+    if (!dest) return false;
+    await invoke("save_proof_file", { name: name || "file", dataBase64: arrayBufferToBase64(buf), destPath: dest });
+    return true;
+  }
+  const blob = new Blob([buf]);
   const url = URL.createObjectURL(blob);
   try {
     const a = document.createElement("a");
@@ -88,6 +105,7 @@ export async function downloadChatFile(
   } finally {
     setTimeout(() => URL.revokeObjectURL(url), 4_000);
   }
+  return true;
 }
 
 /** Compact human-readable size (e.g. "12,4 KB"), decimal like the server limit. */
