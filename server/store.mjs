@@ -89,6 +89,19 @@ export function openDatabase(dbPath) {
       created_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_proof_files_group_task ON proof_files(group_id, task_id);
+
+    CREATE TABLE IF NOT EXISTS chat_images (
+      id TEXT PRIMARY KEY,
+      group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+      uploader_id TEXT NOT NULL,
+      uploader_name TEXT NOT NULL DEFAULT '',
+      name TEXT NOT NULL DEFAULT 'image',
+      mime TEXT NOT NULL DEFAULT 'image/png',
+      size INTEGER NOT NULL,
+      data BLOB NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_chat_images_group ON chat_images(group_id, created_at);
   `);
 
   // Migrate legacy databases created before v1.1.0:
@@ -105,10 +118,21 @@ export function openDatabase(dbPath) {
   if (!groupCols.includes("require_done_proof")) {
     db.exec("ALTER TABLE groups ADD COLUMN require_done_proof INTEGER NOT NULL DEFAULT 1");
   }
+  // v1.6.0: group description shown in the chat panel (links, notes, etc.)
+  if (!groupCols.includes("description")) {
+    db.exec("ALTER TABLE groups ADD COLUMN description TEXT NOT NULL DEFAULT ''");
+  }
 
   const chatCols = db.prepare("PRAGMA table_info(chat_messages)").all().map((c) => c.name);
   if (!chatCols.includes("user_role")) {
     db.exec("ALTER TABLE chat_messages ADD COLUMN user_role TEXT");
+  }
+  // v1.6.0: optional attached image per chat message (stored in chat_images)
+  if (!chatCols.includes("image_file_id")) {
+    db.exec("ALTER TABLE chat_messages ADD COLUMN image_file_id TEXT");
+  }
+  if (!chatCols.includes("image_name")) {
+    db.exec("ALTER TABLE chat_messages ADD COLUMN image_name TEXT");
   }
 
   const memberTableSql =

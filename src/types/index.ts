@@ -227,6 +227,8 @@ export interface CloudGroup {
   requireDoneApproval?: boolean;
   /** v1.3.0: require link/file proof + comment when moving tasks to Done (defaults to true on server) */
   requireDoneProof?: boolean;
+  /** v1.6.0: group description shown in the chat panel (important links, notes). Owner/lead editable. */
+  description?: string;
 }
 
 export interface ChatMessage {
@@ -239,6 +241,9 @@ export interface ChatMessage {
   userRole?: GroupRole | null;
   text: string;
   clientId?: string | null;
+  /** v1.6.0: optional image attachment (stored server-side in chat_images, member-only URL). */
+  imageFileId?: string | null;
+  imageName?: string | null;
   createdAt: string;
 }
 

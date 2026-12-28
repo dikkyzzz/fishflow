@@ -155,6 +155,8 @@ export const cloudApi = {
         userPicture: string;
         userRole?: GroupRole | null;
         text: string;
+        imageFileId?: string | null;
+        imageName?: string | null;
         createdAt: string;
       }>;
     }>(baseUrl, `/groups/${encodeURIComponent(groupId)}/messages?limit=200`, { token }),
@@ -190,6 +192,32 @@ export const cloudApi = {
       token,
       body: { name },
     }),
+
+  /** v1.6.0: group description shown in the chat panel (owner/lead only, server enforced). */
+  setGroupDescription: (baseUrl: string, token: string, groupId: string, description: string) =>
+    request<{ group: CloudGroup }>(baseUrl, `/groups/${encodeURIComponent(groupId)}/description`, {
+      method: "POST",
+      token,
+      body: { description },
+    }),
+
+  /** v1.6.0: upload a chat image (magic-byte sniffed server-side; ≤2 MB). */
+  uploadChatImage: (
+    baseUrl: string,
+    token: string,
+    groupId: string,
+    file: { name: string; dataBase64: string },
+  ) =>
+    request<{ fileId: string; mime: string; size: number }>(
+      baseUrl,
+      `/groups/${encodeURIComponent(groupId)}/chat-images`,
+      {
+        method: "POST",
+        token,
+        body: { name: file.name, dataBase64: file.dataBase64 },
+        timeoutMs: 45_000,
+      },
+    ),
 
   regenerateCode: (baseUrl: string, token: string, groupId: string, kind: "main" | "viewer" = "main") =>
     request<{ group: CloudGroup }>(baseUrl, `/groups/${encodeURIComponent(groupId)}/regenerate-code`, {

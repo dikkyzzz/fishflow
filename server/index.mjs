@@ -51,6 +51,24 @@ function b64urlDecode(str) {
   return Buffer.from(str.replace(/-/g, "+").replace(/_/g, "/") + pad, "base64");
 }
 
+// v1.6.0: chat image constants + sniffing. Images are stored server-side and
+// referenced by id from chat messages; mime is derived from magic bytes, never
+// trusted from the client payload.
+const CHAT_IMAGE_MAX_BYTES = 2_000_000;
+const CHAT_IMAGE_MIMES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
+
+function sniffImageMime(buf) {
+  if (!buf || buf.length < 12) return null;
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return "image/png";
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return "image/jpeg";
+  const ascii = buf.subarray(0, 6).toString("latin1");
+  if (ascii === "GIF87a" || ascii === "GIF89a") return "image/gif";
+  if (buf.subarray(0, 4).toString("latin1") === "RIFF" && buf.subarray(8, 12).toString("latin1") === "WEBP") {
+    return "image/webp";
+  }
+  return null;
+}
+
 export function createTaskFlowServer(options = {}) {
   const port = options.port ?? Number(process.env.PORT || 8787);
   const host = options.host ?? process.env.HOST ?? "0.0.0.0";
@@ -296,6 +314,7 @@ export function createTaskFlowServer(options = {}) {
       onlineUserIds: members.filter((m) => m.online).map((m) => m.id),
       requireDoneApproval: Boolean(row.require_done_approval),
       requireDoneProof: isProofRequired(row),
+      description: row.description || "",
     };
   }
 
@@ -313,6 +332,7 @@ export function createTaskFlowServer(options = {}) {
         members,
         requireDoneApproval: Boolean(row.require_done_approval),
         requireDoneProof: isProofRequired(row),
+        description: row.description || "",
       },
     });
   }
@@ -1072,7 +1092,7 @@ export function createTaskFlowServer(options = {}) {
 
       // Public endpoints
       if (method === "GET" && pathname === "/health") {
-        return sendHttp(res, 200, { ok: true, service: "fishflow-cloud", version: "1.5.0", time: nowIso() });
+        return sendHttp(res, 200, { ok: true, service: "fishflow-cloud", version: "1.6.0", time: nowIso() });
       }
       if (method === "GET" && pathname === "/config") {
         return sendHttp(res, 200, {
@@ -1324,6 +1344,8 @@ export function createTaskFlowServer(options = {}) {
               userPicture: m.user_picture,
               userRole: normalizeRole(m.user_role) || normalizeRole(m.current_role) || null,
               text: m.text,
+              imageFileId: m.image_file_id || null,
+              imageName: m.image_name || null,
               createdAt: m.created_at,
             })),
           });
@@ -1354,6 +1376,23 @@ export function createTaskFlowServer(options = {}) {
           const oldName = group.name;
           db.prepare("UPDATE groups SET name = ?, updated_at = ? WHERE id = ?").run(name, nowIso(), groupId);
           logActivity(groupId, user, "group.renamed", `Mengubah nama grup dari "${oldName}" menjadi "${name}"`);
+          broadcastGroupMeta(groupId);
+          return sendHttp(res, 200, { group: serializeGroup(getGroupRow(groupId), role) });
+        }
+        if (method === "POST" && subPath === "description") {
+          // v1.6.0: group description shown in the chat panel (important links, notes).
+          if (!canManageGroupWorkflow(role)) {
+            return sendHttp(res, 403, { error: "Hanya Admin atau Ketua Tim yang dapat mengubah deskripsi grup" });
+          }
+          const body = await readJsonBody(req);
+          const description = String(body.description || "").replace(/\r\n/g, "\n").slice(0, 2000);
+          db.prepare("UPDATE groups SET description = ?, updated_at = ? WHERE id = ?").run(description, nowIso(), groupId);
+          logActivity(
+            groupId,
+            user,
+            "group.description_updated",
+            description ? "Memperbarui deskripsi grup" : "Menghapus deskripsi grup",
+          );
           broadcastGroupMeta(groupId);
           return sendHttp(res, 200, { group: serializeGroup(getGroupRow(groupId), role) });
         }
@@ -1425,6 +1464,46 @@ export function createTaskFlowServer(options = {}) {
             "Cache-Control": "private, no-store",
           });
           return res.end(buf);
+        }
+        // v1.6.0: chat image upload + member-only serving
+        const chatImageMatch = subPath.match(/^chat-images\/([^/]+)$/);
+        if (method === "GET" && chatImageMatch) {
+          const fileId = decodeURIComponent(chatImageMatch[1]);
+          const frow = db
+            .prepare("SELECT name, mime, data FROM chat_images WHERE id = ? AND group_id = ?")
+            .get(fileId, groupId);
+          if (!frow) return sendHttp(res, 404, { error: "Gambar chat tidak ditemukan" });
+          const buf = Buffer.isBuffer(frow.data) ? frow.data : Buffer.from(frow.data);
+          res.writeHead(200, {
+            "Content-Type": frow.mime || "image/png",
+            "Content-Length": String(buf.length),
+            "Content-Disposition": `inline; filename*=UTF-8''${encodeURIComponent(frow.name || "image")}`,
+            // Desktop WebView + web app fetch this cross-origin with an Authorization header.
+            "Access-Control-Allow-Origin": "*",
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, max-age=86400",
+          });
+          return res.end(buf);
+        }
+        if (method === "POST" && subPath === "chat-images") {
+          if (!rateLimitHttp(req, res, "httpWrite", rateLimitConfig.httpWrite)) return;
+          const body = await readJsonBody(req);
+          const rawName = String(body.name || "image").replace(/[\r\n]/g, "").slice(0, 120) || "image";
+          const buf = Buffer.from(String(body.dataBase64 || ""), "base64");
+          if (!buf.length) return sendHttp(res, 400, { error: "Gambar kosong" });
+          if (buf.length > CHAT_IMAGE_MAX_BYTES) {
+            return sendHttp(res, 400, { error: `Gambar terlalu besar (maksimal ${Math.round(CHAT_IMAGE_MAX_BYTES / 1_000_000)} MB)` });
+          }
+          const mime = sniffImageMime(buf);
+          if (!mime || !CHAT_IMAGE_MIMES.has(mime)) {
+            return sendHttp(res, 400, { error: "Format gambar tidak didukung (gunakan PNG, JPG, GIF, atau WebP)" });
+          }
+          const fileId = uid();
+          db.prepare(
+            `INSERT INTO chat_images (id, group_id, uploader_id, uploader_name, name, mime, size, data, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          ).run(fileId, groupId, user.id, user.name, rawName, mime, buf.length, buf, nowIso());
+          return sendHttp(res, 201, { fileId, mime, size: buf.length });
         }
         const memberRoleMatch = subPath.match(/^members\/([^/]+)\/role$/);
         if (method === "POST" && memberRoleMatch) {
@@ -1702,11 +1781,19 @@ export function createTaskFlowServer(options = {}) {
             if (hitRateLimit(`ws-chat:${user.id}`, rateLimitConfig.wsChat) !== null) {
               return sendJson(ws, { type: "error", error: "Pesan terlalu cepat. Tunggu sebentar lalu kirim lagi." });
             }
-            const { groupId, text, clientId } = msg;
+            const { groupId, text, clientId, imageFileId } = msg;
             const role = getRole(groupId, user.id);
             if (!role) return sendJson(ws, { type: "error", error: "Bukan anggota grup" });
             const clean = String(text || "").trim().slice(0, 2000);
-            if (!clean) return;
+            // v1.6.0: optional image attached via POST /chat-images (must belong to this group)
+            let image = null;
+            if (imageFileId) {
+              image =
+                db
+                  .prepare("SELECT id, name FROM chat_images WHERE id = ? AND group_id = ?")
+                  .get(String(imageFileId), groupId) || null;
+            }
+            if (!clean && !image) return;
             const message = {
               id: uid(),
               groupId,
@@ -1715,19 +1802,39 @@ export function createTaskFlowServer(options = {}) {
               userPicture: user.picture || "",
               userRole: normalizeRole(role) || "staff",
               text: clean,
+              imageFileId: image ? image.id : null,
+              imageName: image ? image.name : null,
               clientId: clientId || null,
               createdAt: nowIso(),
             };
             db.prepare(
-              `INSERT INTO chat_messages (id, group_id, user_id, user_name, user_picture, text, created_at, user_role)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-            ).run(message.id, groupId, user.id, user.name, user.picture || "", clean, message.createdAt, message.userRole);
+              `INSERT INTO chat_messages (id, group_id, user_id, user_name, user_picture, text, created_at, user_role, image_file_id, image_name)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            ).run(
+              message.id,
+              groupId,
+              user.id,
+              user.name,
+              user.picture || "",
+              clean,
+              message.createdAt,
+              message.userRole,
+              message.imageFileId,
+              message.imageName,
+            );
             // Keep last 2000 messages per group bounded
             db.prepare(
               `DELETE FROM chat_messages WHERE group_id = ? AND id NOT IN (
                  SELECT id FROM chat_messages WHERE group_id = ? ORDER BY created_at DESC LIMIT 2000
                )`,
             ).run(groupId, groupId);
+            // v1.6.0: drop uploaded images that were never attached (1h grace) or
+            // whose message aged out of the 2000-message window
+            db.prepare(
+              `DELETE FROM chat_images WHERE group_id = ? AND created_at < ? AND id NOT IN (
+                 SELECT image_file_id FROM chat_messages WHERE group_id = ? AND image_file_id IS NOT NULL
+               )`,
+            ).run(groupId, new Date(Date.now() - 60 * 60 * 1000).toISOString(), groupId);
             broadcastToGroup(groupId, { type: "chat-message", message });
             break;
           }

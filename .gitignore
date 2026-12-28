@@ -22,3 +22,5 @@ tsconfig.tsbuildinfo
 fishflow-portable.exe
 opencode-test.json
 dist-web/
+.toolchains.rar
+*.rar

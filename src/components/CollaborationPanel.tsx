@@ -1,9 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BarChart3, History, MessageSquare, Send, Trash2, Users, X } from "lucide-react";
+import { createPortal } from "react-dom";
+import { BarChart3, History, ImagePlus, MessageSquare, Pencil, Send, Trash2, Users, X } from "lucide-react";
+import { toast } from "sonner";
 import type { GroupRole } from "@/types";
 import { PERSONAL_GROUP_ID } from "@/types";
 import { useGroupStore } from "@/stores/groupStore";
 import { useTaskStore } from "@/stores/taskStore";
+import { cloudApi } from "@/cloud/http";
+import {
+  chatImageObjectUrl,
+  readChatImageFile,
+} from "@/cloud/chatImages";
+import { canManageGroupWorkflow } from "@/lib/permissions";
 import { computeBoardStats } from "@/lib/stats";
 import { cn } from "@/lib/utils";
 import { formatRelativeTimeLocalized, useI18n } from "@/i18n";
@@ -38,6 +46,11 @@ export function CollaborationPanel() {
   const [confirmClear, setConfirmClear] = useState(false);
   const [draft, setDraft] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
+  // v1.6.0: chat image attachment state
+  const [pendingImage, setPendingImage] = useState<{ file: File; previewUrl: string; name: string } | null>(null);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [viewingImage, setViewingImage] = useState<{ fileId: string; name: string } | null>(null);
+  const imageInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (open && !isCloudBoard) {
@@ -59,10 +72,61 @@ export function CollaborationPanel() {
     }
   }, [open, tab, messages.length]);
 
-  const submitChat = (e?: React.FormEvent) => {
+  const clearPendingImage = () => {
+    setPendingImage((cur) => {
+      if (cur) URL.revokeObjectURL(cur.previewUrl);
+      return null;
+    });
+  };
+
+  useEffect(() => {
+    return () => {
+      if (pendingImage) URL.revokeObjectURL(pendingImage.previewUrl);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const pickImage = async (file: File | undefined | null) => {
+    if (!file) return;
+    const res = await readChatImageFile(file);
+    if (!res.ok) {
+      const key = res.reason === "size" ? "chat.imageTooBig" : res.reason === "mime" ? "chat.imageBadType" : "chat.imageReadFailed";
+      toast.error(t(key));
+      return;
+    }
+    clearPendingImage();
+    setPendingImage({ file, previewUrl: URL.createObjectURL(file), name: res.name });
+  };
+
+  const submitChat = async (e?: React.FormEvent) => {
     e?.preventDefault();
     const clean = draft.trim();
-    if (!clean) return;
+    if (uploadingImage) return;
+    if (!clean && !pendingImage) return;
+    if (pendingImage) {
+      const { serverUrl, token } = useGroupStore.getState();
+      if (!token) {
+        toast.error(t("chat.imageUploadFailed"));
+        return;
+      }
+      setUploadingImage(true);
+      try {
+        const prepared = await readChatImageFile(pendingImage.file);
+        if (!prepared.ok) {
+          toast.error(t("chat.imageReadFailed"));
+          return;
+        }
+        const uploaded = await cloudApi.uploadChatImage(serverUrl, token, activeGroupId, prepared);
+        sendChatMessage(clean, uploaded.fileId);
+        setDraft("");
+        clearPendingImage();
+      } catch (err) {
+        toast.error(err instanceof Error && err.message ? `${t("chat.imageUploadFailed")} (${err.message})` : t("chat.imageUploadFailed"));
+      } finally {
+        setUploadingImage(false);
+      }
+      return;
+    }
     sendChatMessage(clean);
     setDraft("");
   };
@@ -144,6 +208,12 @@ export function CollaborationPanel() {
                   </span>
                 </div>
 
+                <GroupDescriptionBlock
+                  groupId={activeGroupId}
+                  role={activeCloudGroup?.role ?? null}
+                  description={activeCloudGroup?.description ?? ""}
+                />
+
                 <div ref={scrollRef} className="flex-1 overflow-y-auto kanban-scroll p-3 space-y-3" data-testid="chat-messages-list">
                   {messages.length === 0 && (
                     <p className="py-10 text-center text-xs text-muted-foreground leading-relaxed">
@@ -171,13 +241,22 @@ export function CollaborationPanel() {
                         </div>
                         <div
                           className={cn(
-                            "max-w-[92%] rounded-md border px-2.5 py-1.5 text-xs leading-relaxed break-words [overflow-wrap:anywhere] whitespace-pre-wrap",
+                            "max-w-[92%] rounded-md border text-xs leading-relaxed break-words [overflow-wrap:anywhere]",
+                            m.text ? "px-2.5 py-1.5" : "p-1",
+                            !m.imageFileId && "whitespace-pre-wrap",
                             mine
                               ? "border-[#0284c7]/40 border-l-[3px] border-l-[#0284c7] bg-[#f0f9ff] text-foreground dark:border-[#38bdf8]/40 dark:border-l-[#38bdf8] dark:bg-[#0284c7]/15"
                               : "border-border border-l-[3px] border-l-[#0284c7] bg-white text-foreground dark:bg-card",
                           )}
                         >
-                          {m.text}
+                          {m.imageFileId && (
+                            <ChatImageThumb
+                              fileId={m.imageFileId}
+                              alt={m.imageName || m.text || "Gambar chat"}
+                              onOpen={() => setViewingImage({ fileId: m.imageFileId!, name: m.imageName || "image" })}
+                            />
+                          )}
+                          {m.text && <span className={m.imageFileId ? "block pt-1" : undefined}>{m.text}</span>}
                         </div>
                       </div>
                     );
@@ -185,7 +264,50 @@ export function CollaborationPanel() {
                 </div>
 
                 <form onSubmit={submitChat} className="border-t border-border p-2.5 space-y-2 shrink-0 bg-card">
+                  {pendingImage && (
+                    <div
+                      className="flex items-center gap-2 rounded-md border border-border bg-muted/40 p-1.5"
+                      data-testid="chat-image-preview"
+                    >
+                      <img
+                        src={pendingImage.previewUrl}
+                        alt={pendingImage.name}
+                        className="h-10 w-10 rounded border border-border/60 object-cover"
+                      />
+                      <span className="min-w-0 flex-1 truncate text-[11px] text-foreground">{pendingImage.name}</span>
+                      <button
+                        type="button"
+                        onClick={clearPendingImage}
+                        aria-label={t("chat.imageRemove")}
+                        data-testid="chat-image-remove"
+                        className="rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-destructive cursor-pointer"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  )}
+                  <input
+                    ref={imageInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/gif,image/webp,image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      void pickImage(e.target.files?.[0]);
+                      e.target.value = "";
+                    }}
+                  />
                   <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => imageInputRef.current?.click()}
+                      disabled={uploadingImage}
+                      aria-label={t("chat.imageAttach")}
+                      title={t("chat.imageAttach")}
+                      data-testid="chat-image-attach"
+                      className="h-9 w-9 shrink-0 rounded-lg border border-input bg-background inline-flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-accent disabled:opacity-50 cursor-pointer"
+                    >
+                      <ImagePlus className="h-4 w-4" />
+                    </button>
                     <input
                       type="text"
                       value={draft}
@@ -193,11 +315,11 @@ export function CollaborationPanel() {
                       onKeyDown={(e) => {
                         if (e.key === "Enter" && !e.shiftKey) {
                           e.preventDefault();
-                          submitChat();
+                          void submitChat();
                         }
                       }}
                       maxLength={2000}
-                      placeholder={t("chat.inputPlaceholder")}
+                      placeholder={uploadingImage ? t("chat.imageSending") : t("chat.inputPlaceholder")}
                       aria-label={t("chat.inputPlaceholder")}
                       data-testid="chat-input"
                       className="flex-1 h-9 rounded-lg border border-input bg-background px-2.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
@@ -205,7 +327,7 @@ export function CollaborationPanel() {
                     <Button
                       type="submit"
                       size="sm"
-                      disabled={!draft.trim()}
+                      disabled={uploadingImage || (!draft.trim() && !pendingImage)}
                       aria-label={t("chat.send")}
                       data-testid="chat-send-button"
                       className="h-9 w-9 p-0 shrink-0"
@@ -311,7 +433,288 @@ export function CollaborationPanel() {
           )}
         </div>
       )}
+
+      {viewingImage && (
+        <ChatImageLightbox
+          fileId={viewingImage.fileId}
+          name={viewingImage.name}
+          onClose={() => setViewingImage(null)}
+        />
+      )}
     </aside>
+  );
+}
+
+/** Render plain description text, auto-linking http(s) URLs so important links are one tap away. */
+function linkifyDescription(text: string): React.ReactNode[] {
+  const parts: React.ReactNode[] = [];
+  const re = /(https?:\/\/[^\s<>"')\]]+)/g;
+  let last = 0;
+  let key = 0;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text)) !== null) {
+    if (m.index > last) parts.push(text.slice(last, m.index));
+    parts.push(
+      <a
+        key={`link-${key++}`}
+        href={m[1]}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="text-[#0284c7] underline underline-offset-2 break-all dark:text-[#38bdf8]"
+      >
+        {m[1]}
+      </a>,
+    );
+    last = m.index + m[1].length;
+  }
+  if (last < text.length) parts.push(text.slice(last));
+  return parts;
+}
+
+/** v1.6.0: group description block above the chat (owner/lead editable, live-synced). */
+function GroupDescriptionBlock({
+  groupId,
+  role,
+  description,
+}: {
+  groupId: string;
+  role: GroupRole | null;
+  description: string;
+}) {
+  const { t } = useI18n();
+  const setGroupDescription = useGroupStore((s) => s.setGroupDescription);
+  const canEdit = canManageGroupWorkflow(role);
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState(description);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!editing) setValue(description);
+  }, [description, editing]);
+
+  const startEdit = () => {
+    setValue(description);
+    setEditing(true);
+  };
+
+  const save = async () => {
+    if (saving) return;
+    setSaving(true);
+    const ok = await setGroupDescription(groupId, value);
+    setSaving(false);
+    if (ok) setEditing(false);
+  };
+
+  const trimmed = description.trim();
+
+  if (!editing && !trimmed) {
+    if (!canEdit) return null;
+    return (
+      <div className="border-b border-border px-3 py-1.5 shrink-0" data-testid="group-description-block">
+        <button
+          type="button"
+          onClick={startEdit}
+          data-testid="group-description-add"
+          className="w-full rounded-md border border-dashed border-border px-2 py-1.5 text-left text-[10.5px] text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+        >
+          + {t("chat.descriptionAdd")}
+        </button>
+      </div>
+    );
+  }
+
+  if (!editing) {
+    return (
+      <div
+        className="border-b border-border px-3 py-2 shrink-0 bg-background/60"
+        data-testid="group-description-block"
+        data-description={trimmed}
+      >
+        <div className="flex items-start justify-between gap-1.5">
+          <p className="pt-0.5 text-[9.5px] font-semibold uppercase tracking-wide text-muted-foreground/80">
+            {t("chat.descriptionLabel")}
+          </p>
+          {canEdit && (
+            <button
+              type="button"
+              onClick={startEdit}
+              aria-label={t("chat.descriptionEdit")}
+              title={t("chat.descriptionEdit")}
+              data-testid="group-description-edit"
+              className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+            >
+              <Pencil className="h-3 w-3" />
+            </button>
+          )}
+        </div>
+        <p className="mt-0.5 text-[11px] leading-relaxed text-foreground/90 break-words [overflow-wrap:anywhere] whitespace-pre-wrap">
+          {linkifyDescription(trimmed)}
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="border-b border-border px-3 py-2 shrink-0 bg-background/60" data-testid="group-description-block">
+      <p className="text-[9.5px] font-semibold uppercase tracking-wide text-muted-foreground/80">
+        {t("chat.descriptionLabel")}
+      </p>
+      <textarea
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+            e.preventDefault();
+            void save();
+          }
+          if (e.key === "Escape") {
+            e.preventDefault();
+            setEditing(false);
+          }
+        }}
+        rows={3}
+        maxLength={2000}
+        placeholder={t("chat.descriptionPlaceholder")}
+        aria-label={t("chat.descriptionLabel")}
+        data-testid="group-description-input"
+        autoFocus
+        className="mt-1 w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-[11px] leading-relaxed text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+      />
+      <div className="mt-1.5 flex items-center justify-end gap-1.5">
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="h-7 px-2 text-[11px]"
+          onClick={() => setEditing(false)}
+          disabled={saving}
+          data-testid="group-description-cancel"
+        >
+          {t("chat.descriptionCancel")}
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          className="h-7 px-2 text-[11px]"
+          onClick={() => void save()}
+          disabled={saving}
+          data-testid="group-description-save"
+        >
+          {t("chat.descriptionSave")}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** v1.6.0: authorized chat image thumbnail (object URL cached per fileId). */
+function ChatImageThumb({ fileId, alt, onOpen }: { fileId: string; alt: string; onOpen: () => void }) {
+  const { t } = useI18n();
+  const serverUrl = useGroupStore((s) => s.serverUrl);
+  const token = useGroupStore((s) => s.token);
+  const activeGroupId = useGroupStore((s) => s.activeGroupId);
+  const [url, setUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    if (!token) {
+      setFailed(true);
+      return;
+    }
+    chatImageObjectUrl(serverUrl, token, activeGroupId, fileId)
+      .then((u) => {
+        if (alive) setUrl(u);
+      })
+      .catch(() => {
+        if (alive) setFailed(true);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [serverUrl, token, activeGroupId, fileId]);
+
+  if (failed) {
+    return (
+      <span className="block rounded border border-border/50 bg-muted/40 px-2 py-1.5 text-[10px] text-muted-foreground">
+        {t("chat.imageLoadFailed")}
+      </span>
+    );
+  }
+  if (!url) {
+    return <div className="h-32 w-full max-w-[220px] animate-pulse rounded border border-border/50 bg-muted/40" data-testid="chat-image-loading" />;
+  }
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="block cursor-zoom-in"
+      data-testid="chat-image-thumb"
+      title={t("chat.imageViewFull")}
+    >
+      <img
+        src={url}
+        alt={alt}
+        className="block max-h-48 max-w-full rounded border border-border/50 object-cover"
+      />
+    </button>
+  );
+}
+
+/** v1.6.0: full-size chat image viewer (portal overlay, Esc/click to close). */
+function ChatImageLightbox({ fileId, name, onClose }: { fileId: string; name: string; onClose: () => void }) {
+  const serverUrl = useGroupStore((s) => s.serverUrl);
+  const token = useGroupStore((s) => s.token);
+  const activeGroupId = useGroupStore((s) => s.activeGroupId);
+  const [url, setUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    if (!token) return;
+    chatImageObjectUrl(serverUrl, token, activeGroupId, fileId)
+      .then((u) => {
+        if (alive) setUrl(u);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [serverUrl, token, activeGroupId, fileId]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[90] flex flex-col items-center justify-center gap-2 bg-black/80 p-4"
+      onClick={onClose}
+      data-testid="chat-image-lightbox"
+    >
+      {url ? (
+        <img
+          src={url}
+          alt={name}
+          className="max-h-[80vh] max-w-full rounded-md object-contain shadow-2xl"
+          onClick={(e) => e.stopPropagation()}
+        />
+      ) : (
+        <div className="h-40 w-40 animate-pulse rounded bg-white/20" />
+      )}
+      <p className="max-w-full truncate text-[11px] text-white/80">{name}</p>
+      <button
+        type="button"
+        onClick={onClose}
+        className="rounded-md bg-white/10 px-3 py-1 text-[11px] text-white hover:bg-white/20 cursor-pointer"
+      >
+        ✕
+      </button>
+    </div>,
+    document.body,
   );
 }
 

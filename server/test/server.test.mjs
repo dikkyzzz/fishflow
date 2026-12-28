@@ -848,7 +848,7 @@ test("v1.3.0 Mandatory Completion Proof: atomic task.complete, proof files ACL, 
   const viewer = await loginAs("proof-viewer", "Pengamat Bukti");
 
   const healthVersion = String((await api("GET", "/health")).body.version);
-  assert.ok(["1.3.", "1.4.", "1.5."].some((p) => healthVersion.startsWith(p)), `server /health version must be 1.3.x/1.4.x/1.5.x, got ${healthVersion}`);
+  assert.ok(["1.3.", "1.4.", "1.5.", "1.6."].some((p) => healthVersion.startsWith(p)), `server /health version must be 1.3.x+, got ${healthVersion}`);
 
   const created = await api("POST", "/groups", owner.token, { name: "Tim Bukti Wajib" });
   assert.equal(created.status, 201);
@@ -1430,3 +1430,167 @@ test("v1.5.0 web OAuth client: /config exposes googleWebClientId and web code ex
     await new Promise((r) => webMock.close(r));
   }
 });
+
+test("v1.6.0 group description: owner/lead edit, staff/viewer forbidden, broadcast + serialization", async () => {
+  const owner = await loginAs("desc-owner", "Pemilik Deskripsi");
+  const lead = await loginAs("desc-lead", "Ketua Deskripsi");
+  const staff = await loginAs("desc-staff", "Staf Deskripsi");
+  const viewer = await loginAs("desc-viewer", "Pengamat Deskripsi");
+
+  const group = (
+    await api("POST", "/groups", owner.token, { name: "Tim Deskripsi" })
+  ).body.group;
+  assert.equal(group.description ?? "", "");
+
+  // Members join (staff/viewer via their codes), lead is promoted by owner
+  assert.equal((await api("POST", "/groups/join", staff.token, { code: group.code })).status, 200);
+  assert.equal((await api("POST", "/groups/join", viewer.token, { code: group.viewerCode })).status, 200);
+  assert.equal((await api("POST", "/groups/join", lead.token, { code: group.code })).status, 200);
+  const members = (await api("GET", `/groups/${group.id}`, owner.token)).body.group.members;
+  const leadMember = members.find((m) => m.id === lead.user.id);
+  assert.equal((await api("POST", `/groups/${group.id}/members/${leadMember.id}/role`, owner.token, { role: "lead" })).status, 200);
+
+  // Staff and viewer cannot set description; unauthenticated is rejected
+  assert.equal((await api("POST", `/groups/${group.id}/description`, staff.token, { description: "hacked" })).status, 403);
+  assert.equal((await api("POST", `/groups/${group.id}/description`, viewer.token, { description: "hacked" })).status, 403);
+  assert.equal((await api("POST", `/groups/${group.id}/description`, null, { description: "anon" })).status, 401);
+
+  // Owner sets description; the group-updated broadcast carries it
+  const wsStaff = await connectWs(staff.token, "desc-staff");
+  try {
+    const setDescription = await api("POST", `/groups/${group.id}/description`, owner.token, {
+      description: "Link penting:\nhttps://realfish.biz.id/app/ - versi web",
+    });
+    assert.equal(setDescription.status, 200);
+    assert.equal(setDescription.body.group.description, "Link penting:\nhttps://realfish.biz.id/app/ - versi web");
+    const updated = await wsStaff.waitFor((m) => m.type === "group-updated" && m.group.description);
+    assert.equal(updated.group.description.includes("https://realfish.biz.id/app/"), true);
+  } finally {
+    await wsStaff.close();
+  }
+
+  // Lead can also edit (canManageGroupWorkflow)
+  const leadSet = await api("POST", `/groups/${group.id}/description`, lead.token, { description: "Aturan tim: selesaikan sebelum deadline" });
+  assert.equal(leadSet.status, 200);
+  assert.equal(leadSet.body.group.description, "Aturan tim: selesaikan sebelum deadline");
+
+  // CRLF normalized, clamped to 2000 chars
+  const longDescription = "abc\r\ndef".repeat(500);
+  const clamped = await api("POST", `/groups/${group.id}/description`, owner.token, { description: longDescription });
+  assert.equal(clamped.status, 200);
+  assert.ok(clamped.body.group.description.length <= 2000);
+  assert.ok(!clamped.body.group.description.includes("\r"), "CRLF must be normalized to LF");
+  // Clearing is allowed
+  const cleared = await api("POST", `/groups/${group.id}/description`, owner.token, { description: "" });
+  assert.equal(cleared.status, 200);
+  assert.equal(cleared.body.group.description, "");
+});
+
+test("v1.6.0 chat images: member-only upload/serve, magic-byte sniffing, WS + history carry image", async () => {
+  const owner = await loginAs("img-owner", "Pemilik Gambar");
+  const outsider = await loginAs("img-outsider", "Orang Luar");
+  const group = (await api("POST", "/groups", owner.token, { name: "Tim Gambar" })).body.group;
+
+  // PNG with valid magic bytes (signature + IHDR)
+  const png = Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    Buffer.from([0x00, 0x00, 0x00, 0x0d]),
+    Buffer.from("IHDR"),
+    Buffer.alloc(13),
+  ]);
+  const uploadRes = await fetch(`${baseUrl}/groups/${group.id}/chat-images`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${owner.token}` },
+    body: JSON.stringify({ name: "screenshot.png", dataBase64: png.toString("base64") }),
+  });
+  assert.equal(uploadRes.status, 201);
+  const uploaded = await uploadRes.json();
+  assert.ok(uploaded.fileId);
+  assert.equal(uploaded.mime, "image/png");
+
+  // Non-member cannot upload or fetch; anonymous fetch is rejected
+  const outsiderUpload = await fetch(`${baseUrl}/groups/${group.id}/chat-images`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${outsider.token}` },
+    body: JSON.stringify({ name: "x.png", dataBase64: png.toString("base64") }),
+  });
+  assert.equal(outsiderUpload.status, 403);
+  const outsiderGet = await fetch(`${baseUrl}/groups/${group.id}/chat-images/${uploaded.fileId}`, {
+    headers: { Authorization: `Bearer ${outsider.token}` },
+  });
+  assert.equal(outsiderGet.status, 403);
+  const anonGet = await fetch(`${baseUrl}/groups/${group.id}/chat-images/${uploaded.fileId}`);
+  assert.equal([401, 403].includes(anonGet.status), true, "unauthenticated image fetch must be rejected");
+
+  // Wrong bytes are rejected by magic-byte sniffing
+  const fakePng = await fetch(`${baseUrl}/groups/${group.id}/chat-images`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${owner.token}` },
+    body: JSON.stringify({ name: "evil.png", dataBase64: Buffer.from("<script>alert(1)</script>").toString("base64") }),
+  });
+  assert.equal(fakePng.status, 400);
+
+  // Oversized image is rejected
+  const big = Buffer.alloc(2_000_001, 0x89);
+  const bigRes = await fetch(`${baseUrl}/groups/${group.id}/chat-images`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${owner.token}` },
+    body: JSON.stringify({ name: "big.png", dataBase64: big.toString("base64") }),
+  });
+  assert.equal(bigRes.status, 400);
+
+  // Send a chat message carrying the image (WS), other member receives it
+  const other = await loginAs("img-member", "Anggota Gambar");
+  assert.equal((await api("POST", "/groups/join", other.token, { code: group.code })).status, 200);
+  const wsOther = await connectWs(other.token, "img-member");
+  const ownerWs = await connectWs(owner.token, "img-owner");
+  try {
+    ownerWs.send(
+      JSON.stringify({
+        type: "chat-send",
+        groupId: group.id,
+        text: "Ini tangkapan layarnya",
+        imageFileId: uploaded.fileId,
+        clientId: "img-client-1",
+      }),
+    );
+    const received = await wsOther.waitFor((m) => m.type === "chat-message");
+    assert.equal(received.message.text, "Ini tangkapan layarnya");
+    assert.equal(received.message.imageFileId, uploaded.fileId);
+    assert.equal(received.message.imageName, "screenshot.png");
+
+    // History carries image references
+    const history = await api("GET", `/groups/${group.id}/messages`, other.token);
+    const withImage = history.body.messages.find((m) => m.text === "Ini tangkapan layarnya");
+    assert.ok(withImage);
+    assert.equal(withImage.imageFileId, uploaded.fileId);
+    assert.equal(withImage.imageName, "screenshot.png");
+
+    // Member can fetch the image bytes with the right content type
+    const imgRes = await fetch(`${baseUrl}/groups/${group.id}/chat-images/${uploaded.fileId}`, {
+      headers: { Authorization: `Bearer ${other.token}` },
+    });
+    assert.equal(imgRes.status, 200);
+    assert.equal(imgRes.headers.get("content-type"), "image/png");
+    assert.equal(imgRes.headers.get("x-content-type-options"), "nosniff");
+    const imgBuf = Buffer.from(await imgRes.arrayBuffer());
+    assert.equal(imgBuf.subarray(1, 4).toString("latin1"), "PNG");
+
+    // Unknown imageFileId degrades gracefully to a text-only message
+    const ownerWs2 = await connectWs(owner.token, "img-owner-2");
+    try {
+      ownerWs2.send(
+        JSON.stringify({ type: "chat-send", groupId: group.id, text: "tanpa gambar valid", imageFileId: "nonexistent", clientId: "img-client-2" }),
+      );
+      const received2 = await wsOther.waitFor((m) => m.type === "chat-message" && m.message.clientId === "img-client-2");
+      assert.equal(received2.message.text, "tanpa gambar valid");
+      assert.equal(received2.message.imageFileId, null);
+    } finally {
+      await ownerWs2.close();
+    }
+  } finally {
+    await ownerWs.close();
+    await wsOther.close();
+  }
+});
+

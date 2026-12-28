@@ -107,7 +107,9 @@ interface GroupStoreState {
   selectCloudGroup: (groupId: string) => Promise<void>;
   importPersonalTasksToActiveGroup: () => Promise<number>;
 
-  sendChatMessage: (text: string) => void;
+  sendChatMessage: (text: string, imageFileId?: string | null) => void;
+  /** v1.6.0: set group description (owner/lead only; server enforced). */
+  setGroupDescription: (groupId: string, description: string) => Promise<boolean>;
   markChatRead: () => void;
   setRightPanelOpen: (open: boolean) => void;
   setRightPanelTab: (tab: "chat" | "logs" | "stats") => void;
@@ -345,7 +347,7 @@ function connectWebSocket(set: (partial: Partial<GroupStoreState>) => void, get:
         }
         if (m.userId !== get().user?.id && !(get().rightPanelOpen && get().rightPanelTab === "chat" && isActiveGroup)) {
           toast.message(m.userName, {
-            description: m.text.slice(0, 120),
+            description: m.text.slice(0, 120) || (m.imageFileId ? t("chat.imageToast") : ""),
             duration: 3500,
           });
         }
@@ -1203,10 +1205,11 @@ export const useGroupStore = create<GroupStoreState>((set, get) => ({
     return localTasks.length;
   },
 
-  sendChatMessage: (text) => {
+  sendChatMessage: (text, imageFileId) => {
     const clean = text.trim().slice(0, 2000);
     const { activeGroupId, user } = get();
-    if (!clean || activeGroupId === PERSONAL_GROUP_ID || !user) return;
+    if (!clean && !imageFileId) return;
+    if (activeGroupId === PERSONAL_GROUP_ID || !user) return;
     const clientId = createId();
 
     if (ws && ws.readyState === WebSocket.OPEN) {
@@ -1215,11 +1218,25 @@ export const useGroupStore = create<GroupStoreState>((set, get) => ({
           type: "chat-send",
           groupId: activeGroupId,
           text: clean,
+          imageFileId: imageFileId || null,
           clientId,
         }),
       );
     } else {
       toast.error("Koneksi grup sedang terputus — pesan belum terkirim");
+    }
+  },
+
+  setGroupDescription: async (groupId, description) => {
+    const { serverUrl, token } = get();
+    if (!token || groupId === PERSONAL_GROUP_ID) return false;
+    try {
+      const res = await cloudApi.setGroupDescription(serverUrl, token, groupId, description.trim().slice(0, 2000));
+      updateGroupInList(set, get, res.group);
+      return true;
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Gagal menyimpan deskripsi grup");
+      return false;
     }
   },
 
