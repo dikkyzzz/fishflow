@@ -243,10 +243,20 @@ export interface ChatMessage {
   userRole?: GroupRole | null;
   text: string;
   clientId?: string | null;
-  /** v1.6.0: optional image attachment (stored server-side in chat_images, member-only URL). */
+  /** v1.6.0 legacy: image attachment (old clients / old rows). */
   imageFileId?: string | null;
   imageName?: string | null;
+  /** v1.7.0: one attachment of any type ≤2 MB (stored server-side, member-only URL). */
+  attachments?: ChatAttachment[] | null;
   createdAt: string;
+}
+
+/** v1.7.0: a chat attachment referenced by its member-only file id. */
+export interface ChatAttachment {
+  id: string;
+  name: string;
+  mime: string;
+  size: number;
 }
 
 export interface InvitePreview {

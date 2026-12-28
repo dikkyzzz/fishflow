@@ -851,7 +851,7 @@ test("v1.3.0 Mandatory Completion Proof: atomic task.complete, proof files ACL, 
   const viewer = await loginAs("proof-viewer", "Pengamat Bukti");
 
   const healthVersion = String((await api("GET", "/health")).body.version);
-  assert.ok(["1.3.", "1.4.", "1.5.", "1.6."].some((p) => healthVersion.startsWith(p)), `server /health version must be 1.3.x+, got ${healthVersion}`);
+  assert.ok(["1.3.", "1.4.", "1.5.", "1.6.", "1.7."].some((p) => healthVersion.startsWith(p)), `server /health version must be 1.3.x+, got ${healthVersion}`);
 
   const created = await api("POST", "/groups", owner.token, { name: "Tim Bukti Wajib" });
   assert.equal(created.status, 201);
@@ -1656,3 +1656,144 @@ test("v1.6.0 cloud personal board: auto-provisioned, owner-only, not joinable, f
   assert.equal(strangerPersonal.memberCount, 1);
 });
 
+
+test("v1.7.0 chat files: any-type upload, safe serving, WS + history attachments, paste-ready", async () => {
+  const owner = await loginAs("file-owner", "Pemilik Berkas");
+  const outsider = await loginAs("file-outsider", "Orang Luar");
+  const member = await loginAs("file-member", "Anggota Berkas");
+  const group = (await api("POST", "/groups", owner.token, { name: "Tim Berkas" })).body.group;
+  assert.equal((await api("POST", "/groups/join", member.token, { code: group.code })).status, 200);
+
+  // 1. Plain text file uploads fine on /chat-files (v1.6.0 only allowed images)
+  const txt = Buffer.from("catatan penting: https://contoh.id");
+  const txtRes = await fetch(`${baseUrl}/groups/${group.id}/chat-files`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${owner.token}` },
+    body: JSON.stringify({ name: "catatan.txt", mime: "text/plain", dataBase64: txt.toString("base64") }),
+  });
+  assert.equal(txtRes.status, 201);
+  const txtUp = await txtRes.json();
+  assert.equal(txtUp.kind, "file");
+  assert.equal(txtUp.name, "catatan.txt");
+
+  // 2. Non-images are served as octet-stream + attachment (never inline)
+  const txtGet = await fetch(`${baseUrl}/groups/${group.id}/chat-files/${txtUp.fileId}`, {
+    headers: { Authorization: `Bearer ${member.token}` },
+  });
+  assert.equal(txtGet.status, 200);
+  assert.equal(txtGet.headers.get("content-type"), "application/octet-stream");
+  assert.equal(txtGet.headers.get("content-disposition").startsWith("attachment"), true);
+  assert.equal(Buffer.from(await txtGet.arrayBuffer()).toString(), txt.toString());
+
+  // 3. HTML disguised as a document must never be served inline (XSS-safe)
+  const html = Buffer.from("<!doctype html><script>alert(1)</script>");
+  const htmlRes = await fetch(`${baseUrl}/groups/${group.id}/chat-files`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${owner.token}` },
+    body: JSON.stringify({ name: "page.html", mime: "text/html", dataBase64: html.toString("base64") }),
+  });
+  assert.equal(htmlRes.status, 201);
+  const htmlUp = await htmlRes.json();
+  const htmlGet = await fetch(`${baseUrl}/groups/${group.id}/chat-files/${htmlUp.fileId}`, {
+    headers: { Authorization: `Bearer ${owner.token}` },
+  });
+  assert.equal(htmlGet.headers.get("content-type"), "application/octet-stream");
+  assert.equal(htmlGet.headers.get("content-disposition").startsWith("attachment"), true);
+
+  // 4. Images keep inline rendering via magic-byte sniffing
+  const png = Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    Buffer.from([0x00, 0x00, 0x00, 0x0d]),
+    Buffer.from("IHDR"),
+    Buffer.alloc(13),
+  ]);
+  const pngRes = await fetch(`${baseUrl}/groups/${group.id}/chat-files`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${owner.token}` },
+    body: JSON.stringify({ name: "foto.png", mime: "", dataBase64: png.toString("base64") }),
+  });
+  assert.equal(pngRes.status, 201);
+  const pngUp = await pngRes.json();
+  assert.equal(pngUp.kind, "image");
+  assert.equal(pngUp.mime, "image/png");
+  const pngGet = await fetch(`${baseUrl}/groups/${group.id}/chat-files/${pngUp.fileId}`, {
+    headers: { Authorization: `Bearer ${member.token}` },
+  });
+  assert.equal(pngGet.headers.get("content-type"), "image/png");
+  assert.equal(pngGet.headers.get("content-disposition").startsWith("inline"), true);
+
+  // 5. Legacy alias /chat-images still works for v1.6.0 desktop clients
+  const legacyRes = await fetch(`${baseUrl}/groups/${group.id}/chat-images`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${owner.token}` },
+    body: JSON.stringify({ name: "lama.png", dataBase64: png.toString("base64") }),
+  });
+  assert.equal(legacyRes.status, 201);
+
+  // 6. Non-members cannot upload or download
+  const outsiderRes = await fetch(`${baseUrl}/groups/${group.id}/chat-files`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${outsider.token}` },
+    body: JSON.stringify({ name: "x.txt", mime: "text/plain", dataBase64: txt.toString("base64") }),
+  });
+  assert.equal(outsiderRes.status, 403);
+  const outsiderGet = await fetch(`${baseUrl}/groups/${group.id}/chat-files/${txtUp.fileId}`, {
+    headers: { Authorization: `Bearer ${outsider.token}` },
+  });
+  assert.equal(outsiderGet.status, 403);
+
+  // 7. WS chat-send carries the attachment; receiver + history see it
+  const wsOwner = await connectWs(owner.token, "file-owner-ws");
+  const wsMember = await connectWs(member.token, "file-member-ws");
+  try {
+    wsOwner.send(
+      JSON.stringify({
+        type: "chat-send",
+        groupId: group.id,
+        text: "Ini berkas catatannya",
+        file: { id: txtUp.fileId, name: "catatan.txt" },
+        clientId: "file-client-1",
+      }),
+    );
+    const received = await wsMember.waitFor((m) => m.type === "chat-message");
+    assert.equal(received.message.text, "Ini berkas catatannya");
+    assert.equal(received.message.attachments?.[0]?.id, txtUp.fileId);
+    assert.equal(received.message.attachments?.[0]?.mime, "text/plain");
+
+    const history = await api("GET", `/groups/${group.id}/messages`, member.token);
+    const withFile = history.body.messages.find((m) => m.text === "Ini berkas catatannya");
+    assert.ok(withFile);
+    assert.equal(withFile.attachments[0].id, txtUp.fileId);
+    assert.equal(withFile.attachments[0].name, "catatan.txt");
+
+    // 8. Legacy imageFileId still produces imageFileId + a synthesized attachment
+    wsOwner.send(
+      JSON.stringify({
+        type: "chat-send",
+        groupId: group.id,
+        text: "versi lama",
+        imageFileId: pngUp.fileId,
+        clientId: "file-client-2",
+      }),
+    );
+    const received2 = await wsMember.waitFor((m) => m.type === "chat-message" && m.message.clientId === "file-client-2");
+    assert.equal(received2.message.imageFileId, pngUp.fileId);
+    assert.equal(received2.message.attachments[0].mime, "image/png");
+
+    // 9. Someone else's file id is rejected (uploader must be the sender)
+    wsMember.send(
+      JSON.stringify({
+        type: "chat-send",
+        groupId: group.id,
+        text: "coba colong berkas",
+        file: { id: txtUp.fileId, name: "catatan.txt" },
+        clientId: "file-client-3",
+      }),
+    );
+    const received3 = await wsOwner.waitFor((m) => m.type === "chat-message" && m.message.clientId === "file-client-3");
+    assert.equal(received3.message.attachments.length, 0, "file of another uploader must be dropped");
+  } finally {
+    await wsOwner.close();
+    await wsMember.close();
+  }
+});

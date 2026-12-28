@@ -1,7 +1,7 @@
 {
   "name": "fishflow",
   "private": true,
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "FishFlow — lightweight floating Kanban desktop widget with cloud groups",
   "type": "module",
   "scripts": {

@@ -89,19 +89,6 @@ export function openDatabase(dbPath) {
       created_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_proof_files_group_task ON proof_files(group_id, task_id);
-
-    CREATE TABLE IF NOT EXISTS chat_images (
-      id TEXT PRIMARY KEY,
-      group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
-      uploader_id TEXT NOT NULL,
-      uploader_name TEXT NOT NULL DEFAULT '',
-      name TEXT NOT NULL DEFAULT 'image',
-      mime TEXT NOT NULL DEFAULT 'image/png',
-      size INTEGER NOT NULL,
-      data BLOB NOT NULL,
-      created_at TEXT NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS idx_chat_images_group ON chat_images(group_id, created_at);
   `);
 
   // Migrate legacy databases created before v1.1.0:
@@ -137,6 +124,43 @@ export function openDatabase(dbPath) {
   }
   if (!chatCols.includes("image_name")) {
     db.exec("ALTER TABLE chat_messages ADD COLUMN image_name TEXT");
+  }
+  // v1.7.0: generic chat attachments — one file (any type ≤2 MB) per message.
+  // attachment_json = [{ id, name, mime, size }]; image_file_id/image_name are
+  // still written for image attachments so old clients keep rendering them.
+  if (!chatCols.includes("attachment_json")) {
+    db.exec("ALTER TABLE chat_messages ADD COLUMN attachment_json TEXT NOT NULL DEFAULT '[]'");
+  }
+
+  // v1.7.0: chat_images becomes chat_files (generic attachments, any file type).
+  // Renaming preserves every uploaded blob from v1.6.0.
+  const tableNames = db
+    .prepare("SELECT name FROM sqlite_master WHERE type='table'")
+    .all()
+    .map((r) => String(r.name));
+  if (tableNames.includes("chat_images") && !tableNames.includes("chat_files")) {
+    db.exec("ALTER TABLE chat_images RENAME TO chat_files");
+  }
+  if (!tableNames.includes("chat_files") && !tableNames.includes("chat_images")) {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS chat_files (
+        id TEXT PRIMARY KEY,
+        group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+        uploader_id TEXT NOT NULL,
+        uploader_name TEXT NOT NULL DEFAULT '',
+        name TEXT NOT NULL DEFAULT 'file',
+        mime TEXT NOT NULL DEFAULT 'application/octet-stream',
+        size INTEGER NOT NULL,
+        data BLOB NOT NULL,
+        created_at TEXT NOT NULL
+      );
+    `);
+  }
+  db.exec("DROP INDEX IF EXISTS idx_chat_images_group");
+  db.exec("CREATE INDEX IF NOT EXISTS idx_chat_files_group ON chat_files(group_id, created_at)");
+  const chatFileCols = db.prepare("PRAGMA table_info(chat_files)").all().map((c) => c.name);
+  if (!chatFileCols.includes("attached_message_id")) {
+    db.exec("ALTER TABLE chat_files ADD COLUMN attached_message_id TEXT");
   }
 
   const memberTableSql =

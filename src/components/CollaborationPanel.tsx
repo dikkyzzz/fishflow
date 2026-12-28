@@ -1,16 +1,34 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { BarChart3, History, ImagePlus, MessageSquare, Pencil, Send, Trash2, Users, X } from "lucide-react";
+import {
+  BarChart3,
+  ChevronDown,
+  ChevronUp,
+  Download,
+  FileText,
+  History,
+  MessageSquare,
+  Paperclip,
+  Pencil,
+  Send,
+  Smile,
+  Trash2,
+  Users,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
-import type { GroupRole } from "@/types";
+import type { ChatAttachment, GroupRole } from "@/types";
 import { PERSONAL_GROUP_ID } from "@/types";
 import { useGroupStore } from "@/stores/groupStore";
 import { useTaskStore } from "@/stores/taskStore";
 import { cloudApi } from "@/cloud/http";
 import {
-  chatImageObjectUrl,
-  readChatImageFile,
-} from "@/cloud/chatImages";
+  MAX_CHAT_FILE_BYTES,
+  chatFileObjectUrl,
+  downloadChatFile,
+  formatChatFileSize,
+  readChatFile,
+} from "@/cloud/chatFiles";
 import { canManageGroupWorkflow } from "@/lib/permissions";
 import { computeBoardStats } from "@/lib/stats";
 import { cn } from "@/lib/utils";
@@ -19,6 +37,18 @@ import { useViewport } from "@/lib/useViewport";
 import { Avatar } from "@/components/Avatar";
 import { RoleBadge } from "@/components/RoleBadge";
 import { Button } from "@/components/ui/button";
+
+/** v1.7.0: curated quick-pick emoji set (smileys, gestures, symbols, objects). */
+const CHAT_EMOJIS: string[] = [
+  "😀", "😄", "😁", "🤣", "😂", "🙂", "😉", "😊",
+  "😍", "🥰", "😘", "😜", "🤪", "🤗", "🤔", "🤨",
+  "😎", "🥳", "🤩", "😴", "🥱", "😢", "😭", "😤",
+  "😡", "🤯", "😱", "🥹", "🙌", "👏", "👍", "👎",
+  "🤝", "🙏", "💪", "🫶", "👀", "🔥", "✨", "🎉",
+  "🎊", "❤️", "🧡", "💛", "💚", "💙", "💜", "💯",
+  "✅", "❌", "⚠️", "❓", "❗", "⏰", "📅", "📌",
+  "📎", "📝", "💡", "🚀", "⭐", "☕", "🍕", "😂",
+];
 
 export function CollaborationPanel() {
   const { t, lang } = useI18n();
@@ -54,11 +84,14 @@ export function CollaborationPanel() {
   const [confirmClear, setConfirmClear] = useState(false);
   const [draft, setDraft] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
-  // v1.6.0: chat image attachment state
-  const [pendingImage, setPendingImage] = useState<{ file: File; previewUrl: string; name: string } | null>(null);
-  const [uploadingImage, setUploadingImage] = useState(false);
+  // v1.7.0: chat attachment state (any file ≤2 MB; images get a local preview)
+  const [pendingFile, setPendingFile] = useState<{ file: File; previewUrl: string | null; name: string } | null>(null);
+  const [uploadingFile, setUploadingFile] = useState(false);
   const [viewingImage, setViewingImage] = useState<{ fileId: string; name: string } | null>(null);
-  const imageInputRef = useRef<HTMLInputElement>(null);
+  const [emojiOpen, setEmojiOpen] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const chatInputRef = useRef<HTMLInputElement>(null);
+  const emojiPopoverRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (open && !isCloudBoard) {
@@ -80,58 +113,104 @@ export function CollaborationPanel() {
     }
   }, [open, tab, messages.length]);
 
-  const clearPendingImage = () => {
-    setPendingImage((cur) => {
-      if (cur) URL.revokeObjectURL(cur.previewUrl);
+  const clearPendingFile = () => {
+    setPendingFile((cur) => {
+      if (cur?.previewUrl) URL.revokeObjectURL(cur.previewUrl);
       return null;
     });
   };
 
   useEffect(() => {
     return () => {
-      if (pendingImage) URL.revokeObjectURL(pendingImage.previewUrl);
+      if (pendingFile?.previewUrl) URL.revokeObjectURL(pendingFile.previewUrl);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const pickImage = async (file: File | undefined | null) => {
+  /** v1.7.0: any file type ≤2 MB becomes a pending attachment (paste or picker). */
+  const pickAttachment = (file: File | undefined | null) => {
     if (!file) return;
-    const res = await readChatImageFile(file);
-    if (!res.ok) {
-      const key = res.reason === "size" ? "chat.imageTooBig" : res.reason === "mime" ? "chat.imageBadType" : "chat.imageReadFailed";
-      toast.error(t(key));
+    if (file.size > MAX_CHAT_FILE_BYTES) {
+      toast.error(t("chat.fileTooBig"));
       return;
     }
-    clearPendingImage();
-    setPendingImage({ file, previewUrl: URL.createObjectURL(file), name: res.name });
+    if (file.size === 0) {
+      toast.error(t("chat.fileEmpty"));
+      return;
+    }
+    clearPendingFile();
+    const isImage = typeof file.type === "string" && file.type.startsWith("image/");
+    setPendingFile({ file, previewUrl: isImage ? URL.createObjectURL(file) : null, name: file.name || "file" });
   };
+
+  /** v1.7.0: paste an image (or any file) straight into the chat input. */
+  const onChatPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    const pasted = Array.from(e.clipboardData?.files ?? []).find((f) => f.size > 0);
+    if (pasted) {
+      e.preventDefault();
+      pickAttachment(pasted);
+    }
+  };
+
+  const insertEmoji = (em: string) => {
+    const el = chatInputRef.current;
+    const start = el?.selectionStart ?? draft.length;
+    const end = el?.selectionEnd ?? draft.length;
+    const next = draft.slice(0, start) + em + draft.slice(end);
+    if (next.length > 2000) return;
+    setDraft(next);
+    requestAnimationFrame(() => {
+      el?.focus();
+      const pos = start + em.length;
+      el?.setSelectionRange(pos, pos);
+    });
+  };
+
+  // Close the emoji popover on outside click / Escape
+  useEffect(() => {
+    if (!emojiOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (emojiPopoverRef.current && !emojiPopoverRef.current.contains(e.target as Node)) {
+        setEmojiOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setEmojiOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [emojiOpen]);
 
   const submitChat = async (e?: React.FormEvent) => {
     e?.preventDefault();
     const clean = draft.trim();
-    if (uploadingImage) return;
-    if (!clean && !pendingImage) return;
-    if (pendingImage) {
+    if (uploadingFile) return;
+    if (!clean && !pendingFile) return;
+    if (pendingFile) {
       const { serverUrl, token } = useGroupStore.getState();
       if (!token) {
-        toast.error(t("chat.imageUploadFailed"));
+        toast.error(t("chat.fileUploadFailed"));
         return;
       }
-      setUploadingImage(true);
+      setUploadingFile(true);
       try {
-        const prepared = await readChatImageFile(pendingImage.file);
+        const prepared = await readChatFile(pendingFile.file);
         if (!prepared.ok) {
-          toast.error(t("chat.imageReadFailed"));
+          toast.error(t("chat.fileReadFailed"));
           return;
         }
-        const uploaded = await cloudApi.uploadChatImage(serverUrl, token, activeGroupId, prepared);
-        sendChatMessage(clean, uploaded.fileId);
+        const uploaded = await cloudApi.uploadChatFile(serverUrl, token, activeGroupId, prepared);
+        sendChatMessage(clean, { id: uploaded.fileId, name: uploaded.name });
         setDraft("");
-        clearPendingImage();
+        clearPendingFile();
       } catch (err) {
-        toast.error(err instanceof Error && err.message ? `${t("chat.imageUploadFailed")} (${err.message})` : t("chat.imageUploadFailed"));
+        toast.error(err instanceof Error && err.message ? `${t("chat.fileUploadFailed")} (${err.message})` : t("chat.fileUploadFailed"));
       } finally {
-        setUploadingImage(false);
+        setUploadingFile(false);
       }
       return;
     }
@@ -235,6 +314,14 @@ export function CollaborationPanel() {
                     const mine = m.userId === user?.id;
                     const memberRole = activeCloudGroup?.members?.find((mb) => mb.id === m.userId)?.role;
                     const senderRole = memberRole ?? m.userRole ?? null;
+                    // v1.7.0: attachments (new) with legacy imageFileId fallback
+                    const atts: ChatAttachment[] = m.attachments?.length
+                      ? m.attachments
+                      : m.imageFileId
+                        ? [{ id: m.imageFileId, name: m.imageName || "image", mime: "image/png", size: 0 }]
+                        : [];
+                    const imageAtt = atts.find((a) => String(a.mime || "").startsWith("image/")) ?? null;
+                    const fileAtts = atts.filter((a) => a !== imageAtt);
                     return (
                       <div
                         key={m.id}
@@ -254,20 +341,23 @@ export function CollaborationPanel() {
                           className={cn(
                             "max-w-[92%] rounded-md border text-xs leading-relaxed break-words [overflow-wrap:anywhere]",
                             m.text ? "px-2.5 py-1.5" : "p-1",
-                            !m.imageFileId && "whitespace-pre-wrap",
+                            !atts.length && "whitespace-pre-wrap",
                             mine
                               ? "border-[#0284c7]/40 border-l-[3px] border-l-[#0284c7] bg-[#f0f9ff] text-foreground dark:border-[#38bdf8]/40 dark:border-l-[#38bdf8] dark:bg-[#0284c7]/15"
                               : "border-border border-l-[3px] border-l-[#0284c7] bg-white text-foreground dark:bg-card",
                           )}
                         >
-                          {m.imageFileId && (
+                          {imageAtt && (
                             <ChatImageThumb
-                              fileId={m.imageFileId}
-                              alt={m.imageName || m.text || "Gambar chat"}
-                              onOpen={() => setViewingImage({ fileId: m.imageFileId!, name: m.imageName || "image" })}
+                              fileId={imageAtt.id}
+                              alt={imageAtt.name || m.text || "Gambar chat"}
+                              onOpen={() => setViewingImage({ fileId: imageAtt.id, name: imageAtt.name || "image" })}
                             />
                           )}
-                          {m.text && <span className={m.imageFileId ? "block pt-1" : undefined}>{m.text}</span>}
+                          {fileAtts.map((f) => (
+                            <ChatFileCard key={f.id} fileId={f.id} name={f.name} size={f.size} />
+                          ))}
+                          {m.text && <span className={atts.length ? "block pt-1" : undefined}>{m.text}</span>}
                         </div>
                       </div>
                     );
@@ -275,22 +365,28 @@ export function CollaborationPanel() {
                 </div>
 
                 <form onSubmit={submitChat} className="border-t border-border p-2.5 space-y-2 shrink-0 bg-card">
-                  {pendingImage && (
+                  {pendingFile && (
                     <div
                       className="flex items-center gap-2 rounded-md border border-border bg-muted/40 p-1.5"
-                      data-testid="chat-image-preview"
+                      data-testid="chat-attachment-preview"
                     >
-                      <img
-                        src={pendingImage.previewUrl}
-                        alt={pendingImage.name}
-                        className="h-10 w-10 rounded border border-border/60 object-cover"
-                      />
-                      <span className="min-w-0 flex-1 truncate text-[11px] text-foreground">{pendingImage.name}</span>
+                      {pendingFile.previewUrl ? (
+                        <img
+                          src={pendingFile.previewUrl}
+                          alt={pendingFile.name}
+                          className="h-10 w-10 rounded border border-border/60 object-cover"
+                        />
+                      ) : (
+                        <span className="h-10 w-10 rounded border border-border/60 bg-background inline-flex items-center justify-center shrink-0">
+                          <FileText className="h-4 w-4 text-muted-foreground" />
+                        </span>
+                      )}
+                      <span className="min-w-0 flex-1 truncate text-[11px] text-foreground">{pendingFile.name}</span>
                       <button
                         type="button"
-                        onClick={clearPendingImage}
-                        aria-label={t("chat.imageRemove")}
-                        data-testid="chat-image-remove"
+                        onClick={clearPendingFile}
+                        aria-label={t("chat.fileRemove")}
+                        data-testid="chat-attachment-remove"
                         className="rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-destructive cursor-pointer"
                       >
                         <X className="h-3.5 w-3.5" />
@@ -298,31 +394,69 @@ export function CollaborationPanel() {
                     </div>
                   )}
                   <input
-                    ref={imageInputRef}
+                    ref={fileInputRef}
                     type="file"
-                    accept="image/png,image/jpeg,image/gif,image/webp,image/*"
                     className="hidden"
                     onChange={(e) => {
-                      void pickImage(e.target.files?.[0]);
+                      pickAttachment(e.target.files?.[0]);
                       e.target.value = "";
                     }}
                   />
-                  <div className="flex items-center gap-1.5">
+                  <div className="relative flex items-center gap-1.5">
+                    {emojiOpen && (
+                      <div
+                        ref={emojiPopoverRef}
+                        data-testid="chat-emoji-popover"
+                        className="absolute bottom-full left-0 mb-2 z-30 w-[248px] rounded-lg border border-border bg-card p-1.5 shadow-lg"
+                      >
+                        <div className="grid grid-cols-8 gap-0.5">
+                          {CHAT_EMOJIS.map((em, i) => (
+                            <button
+                              key={`${em}-${i}`}
+                              type="button"
+                              onClick={() => {
+                                insertEmoji(em);
+                                setEmojiOpen(false);
+                              }}
+                              className="h-7 w-7 rounded text-base leading-none hover:bg-accent cursor-pointer"
+                              aria-label={em}
+                            >
+                              {em}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                     <button
                       type="button"
-                      onClick={() => imageInputRef.current?.click()}
-                      disabled={uploadingImage}
-                      aria-label={t("chat.imageAttach")}
-                      title={t("chat.imageAttach")}
-                      data-testid="chat-image-attach"
+                      onClick={() => fileInputRef.current?.click()}
+                      disabled={uploadingFile}
+                      aria-label={t("chat.attachFile")}
+                      title={t("chat.attachFile")}
+                      data-testid="chat-file-attach"
                       className="h-9 w-9 shrink-0 rounded-lg border border-input bg-background inline-flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-accent disabled:opacity-50 cursor-pointer"
                     >
-                      <ImagePlus className="h-4 w-4" />
+                      <Paperclip className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEmojiOpen((v) => !v)}
+                      aria-label={t("chat.emoji")}
+                      title={t("chat.emoji")}
+                      data-testid="chat-emoji-button"
+                      className={cn(
+                        "h-9 w-9 shrink-0 rounded-lg border border-input bg-background inline-flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-accent cursor-pointer",
+                        emojiOpen && "text-foreground bg-accent",
+                      )}
+                    >
+                      <Smile className="h-4 w-4" />
                     </button>
                     <input
+                      ref={chatInputRef}
                       type="text"
                       value={draft}
                       onChange={(e) => setDraft(e.target.value)}
+                      onPaste={onChatPaste}
                       onKeyDown={(e) => {
                         if (e.key === "Enter" && !e.shiftKey) {
                           e.preventDefault();
@@ -330,15 +464,15 @@ export function CollaborationPanel() {
                         }
                       }}
                       maxLength={2000}
-                      placeholder={uploadingImage ? t("chat.imageSending") : t("chat.inputPlaceholder")}
+                      placeholder={uploadingFile ? t("chat.fileSending") : t("chat.inputPlaceholder")}
                       aria-label={t("chat.inputPlaceholder")}
                       data-testid="chat-input"
-                      className="flex-1 h-9 rounded-lg border border-input bg-background px-2.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+                      className="flex-1 h-9 min-w-0 rounded-lg border border-input bg-background px-2.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
                     />
                     <Button
                       type="submit"
                       size="sm"
-                      disabled={uploadingImage || (!draft.trim() && !pendingImage)}
+                      disabled={uploadingFile || (!draft.trim() && !pendingFile)}
                       aria-label={t("chat.send")}
                       data-testid="chat-send-button"
                       className="h-9 w-9 p-0 shrink-0"
@@ -517,6 +651,10 @@ function GroupDescriptionBlock({
   };
 
   const trimmed = description.trim();
+  // v1.7.0: long descriptions start collapsed so the chat stays usable —
+  // clicking the text (or the chevron) shows the full version with its own scroll.
+  const [expanded, setExpanded] = useState(false);
+  const isLong = trimmed.length > 140 || trimmed.split("\n").length > 4;
 
   if (!editing && !trimmed) {
     if (!canEdit) return null;
@@ -540,27 +678,63 @@ function GroupDescriptionBlock({
         className="border-b border-border px-3 py-2 shrink-0 bg-background/60"
         data-testid="group-description-block"
         data-description={trimmed}
+        data-expanded={expanded ? "true" : "false"}
       >
         <div className="flex items-start justify-between gap-1.5">
           <p className="pt-0.5 text-[9.5px] font-semibold uppercase tracking-wide text-muted-foreground/80">
             {t("chat.descriptionLabel")}
           </p>
-          {canEdit && (
-            <button
-              type="button"
-              onClick={startEdit}
-              aria-label={t("chat.descriptionEdit")}
-              title={t("chat.descriptionEdit")}
-              data-testid="group-description-edit"
-              className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
-            >
-              <Pencil className="h-3 w-3" />
-            </button>
-          )}
+          <span className="flex items-center gap-0.5 shrink-0">
+            {canEdit && (
+              <button
+                type="button"
+                onClick={startEdit}
+                aria-label={t("chat.descriptionEdit")}
+                title={t("chat.descriptionEdit")}
+                data-testid="group-description-edit"
+                className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+              >
+                <Pencil className="h-3 w-3" />
+              </button>
+            )}
+            {isLong && (
+              <button
+                type="button"
+                onClick={() => setExpanded((v) => !v)}
+                aria-expanded={expanded}
+                aria-label={expanded ? t("chat.descShowLess") : t("chat.descShowMore")}
+                title={expanded ? t("chat.descShowLess") : t("chat.descShowMore")}
+                data-testid="group-description-toggle"
+                className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+              >
+                {expanded ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+              </button>
+            )}
+          </span>
         </div>
-        <p className="mt-0.5 text-[11px] leading-relaxed text-foreground/90 break-words [overflow-wrap:anywhere] whitespace-pre-wrap">
+        <div
+          onClick={() => {
+            if (isLong) setExpanded((v) => !v);
+          }}
+          className={cn(
+            "mt-0.5 text-[11px] leading-relaxed text-foreground/90 break-words [overflow-wrap:anywhere] whitespace-pre-wrap",
+            isLong && !expanded && "line-clamp-2 cursor-pointer hover:text-foreground",
+            expanded && "max-h-48 overflow-y-auto kanban-scroll pr-1",
+          )}
+          title={isLong && !expanded ? t("chat.descShowMore") : undefined}
+        >
           {linkifyDescription(trimmed)}
-        </p>
+        </div>
+        {isLong && (
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            data-testid="group-description-more"
+            className="mt-0.5 text-[10px] font-medium text-[#0284c7] hover:underline dark:text-[#38bdf8] cursor-pointer"
+          >
+            {expanded ? t("chat.descShowLess") : t("chat.descShowMore")}
+          </button>
+        )}
       </div>
     );
   }
@@ -633,7 +807,7 @@ function ChatImageThumb({ fileId, alt, onOpen }: { fileId: string; alt: string; 
       setFailed(true);
       return;
     }
-    chatImageObjectUrl(serverUrl, token, activeGroupId, fileId)
+    chatFileObjectUrl(serverUrl, token, activeGroupId, fileId)
       .then((u) => {
         if (alive) setUrl(u);
       })
@@ -672,6 +846,55 @@ function ChatImageThumb({ fileId, alt, onOpen }: { fileId: string; alt: string; 
   );
 }
 
+/** v1.7.0: non-image chat attachment — tap the card to download the file. */
+function ChatFileCard({ fileId, name, size }: { fileId: string; name: string; size: number }) {
+  const { t, lang } = useI18n();
+  const serverUrl = useGroupStore((s) => s.serverUrl);
+  const token = useGroupStore((s) => s.token);
+  const activeGroupId = useGroupStore((s) => s.activeGroupId);
+  const [busy, setBusy] = useState(false);
+
+  const onDownload = async () => {
+    if (busy) return;
+    if (!token) {
+      toast.error(t("chat.fileLoadFailed"));
+      return;
+    }
+    setBusy(true);
+    try {
+      await downloadChatFile(serverUrl, token, activeGroupId, fileId, name);
+    } catch {
+      toast.error(t("chat.fileLoadFailed"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div
+      data-testid="chat-file-card"
+      className="flex items-center gap-2 rounded border border-border/50 bg-muted/40 px-2 py-1.5"
+    >
+      <FileText className="h-4 w-4 shrink-0 text-[#0284c7] dark:text-[#38bdf8]" />
+      <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-foreground" title={name}>
+        {name}
+      </span>
+      {size > 0 && <span className="shrink-0 text-[10px] text-muted-foreground">{formatChatFileSize(size, lang)}</span>}
+      <button
+        type="button"
+        onClick={() => void onDownload()}
+        disabled={busy}
+        aria-label={t("chat.fileDownload")}
+        title={t("chat.fileDownload")}
+        data-testid="chat-file-download"
+        className="shrink-0 rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50 cursor-pointer"
+      >
+        <Download className="h-3.5 w-3.5" />
+      </button>
+    </div>
+  );
+}
+
 /** v1.6.0: full-size chat image viewer (portal overlay, Esc/click to close). */
 function ChatImageLightbox({ fileId, name, onClose }: { fileId: string; name: string; onClose: () => void }) {
   const serverUrl = useGroupStore((s) => s.serverUrl);
@@ -682,7 +905,7 @@ function ChatImageLightbox({ fileId, name, onClose }: { fileId: string; name: st
   useEffect(() => {
     let alive = true;
     if (!token) return;
-    chatImageObjectUrl(serverUrl, token, activeGroupId, fileId)
+    chatFileObjectUrl(serverUrl, token, activeGroupId, fileId)
       .then((u) => {
         if (alive) setUrl(u);
       })

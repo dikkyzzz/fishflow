@@ -1,4 +1,4 @@
-import type { CloudGroup, Column, GroupRole, InvitePreview, Task, UserProfile } from "@/types";
+import type { ChatAttachment, CloudGroup, Column, GroupRole, InvitePreview, Task, UserProfile } from "@/types";
 import { normalizeServerUrl } from "@/db/cloudAuth";
 
 export class CloudApiError extends Error {
@@ -157,6 +157,7 @@ export const cloudApi = {
         text: string;
         imageFileId?: string | null;
         imageName?: string | null;
+        attachments?: ChatAttachment[] | null;
         createdAt: string;
       }>;
     }>(baseUrl, `/groups/${encodeURIComponent(groupId)}/messages?limit=200`, { token }),
@@ -201,20 +202,20 @@ export const cloudApi = {
       body: { description },
     }),
 
-  /** v1.6.0: upload a chat image (magic-byte sniffed server-side; ≤2 MB). */
-  uploadChatImage: (
+  /** v1.7.0: upload a chat attachment (any file type, ≤2 MB; images magic-byte sniffed). */
+  uploadChatFile: (
     baseUrl: string,
     token: string,
     groupId: string,
-    file: { name: string; dataBase64: string },
+    file: { name: string; mime: string; dataBase64: string },
   ) =>
-    request<{ fileId: string; mime: string; size: number }>(
+    request<{ fileId: string; name: string; mime: string; size: number; kind: "image" | "file" }>(
       baseUrl,
-      `/groups/${encodeURIComponent(groupId)}/chat-images`,
+      `/groups/${encodeURIComponent(groupId)}/chat-files`,
       {
         method: "POST",
         token,
-        body: { name: file.name, dataBase64: file.dataBase64 },
+        body: { name: file.name, mime: file.mime, dataBase64: file.dataBase64 },
         timeoutMs: 45_000,
       },
     ),

@@ -51,11 +51,11 @@ function b64urlDecode(str) {
   return Buffer.from(str.replace(/-/g, "+").replace(/_/g, "/") + pad, "base64");
 }
 
-// v1.6.0: chat image constants + sniffing. Images are stored server-side and
-// referenced by id from chat messages; mime is derived from magic bytes, never
-// trusted from the client payload.
-const CHAT_IMAGE_MAX_BYTES = 2_000_000;
-const CHAT_IMAGE_MIMES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
+// v1.6.0 chat attachments; v1.7.0 generalized to ANY file type ≤2 MB ("berkas").
+// Files are stored server-side and referenced by id from chat messages; the
+// served mime is derived from magic bytes (images) — the client-declared mime
+// is never trusted for rendering.
+const CHAT_FILE_MAX_BYTES = 2_000_000;
 
 function sniffImageMime(buf) {
   if (!buf || buf.length < 12) return null;
@@ -68,6 +68,19 @@ function sniffImageMime(buf) {
   }
   return null;
 }
+
+/** Strip path separators / control characters so the name is safe in headers and UI. */
+function sanitizeChatFileName(raw) {
+  const name = String(raw || "")
+    .replace(/[\\/\r\n\0]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 120);
+  return name || "file";
+}
+
+// Conservative mime-token check for the client-declared type (display only).
+const SAFE_MIME_RE = /^[a-zA-Z0-9][a-zA-Z0-9!#$&^_.+-]{0,63}\/[a-zA-Z0-9][a-zA-Z0-9!#$&^_.+-]{0,63}$/;
 
 export function createTaskFlowServer(options = {}) {
   const port = options.port ?? Number(process.env.PORT || 8787);
@@ -259,6 +272,24 @@ export function createTaskFlowServer(options = {}) {
 
   function getGroupRow(groupId) {
     return db.prepare("SELECT * FROM groups WHERE id = ?").get(groupId);
+  }
+
+  // v1.7.0: attachments of a chat message row. New rows carry attachment_json;
+  // legacy v1.6.0 rows only have image_file_id (always a sniffed image).
+  function parseChatAttachments(m) {
+    try {
+      const arr = JSON.parse(m.attachment_json || "[]");
+      if (Array.isArray(arr)) {
+        const clean = arr.filter((a) => a && a.id);
+        if (clean.length) return clean;
+      }
+    } catch {
+      // fall through to the legacy column
+    }
+    if (m.image_file_id) {
+      return [{ id: m.image_file_id, name: m.image_name || "image", mime: "image/png", size: 0 }];
+    }
+    return [];
   }
 
   // v1.6.0: every user owns exactly one cloud personal board (kind = "personal").
@@ -1127,7 +1158,7 @@ export function createTaskFlowServer(options = {}) {
 
       // Public endpoints
       if (method === "GET" && pathname === "/health") {
-        return sendHttp(res, 200, { ok: true, service: "fishflow-cloud", version: "1.6.0", time: nowIso() });
+        return sendHttp(res, 200, { ok: true, service: "fishflow-cloud", version: "1.7.0", time: nowIso() });
       }
       if (method === "GET" && pathname === "/config") {
         return sendHttp(res, 200, {
@@ -1386,6 +1417,7 @@ export function createTaskFlowServer(options = {}) {
               text: m.text,
               imageFileId: m.image_file_id || null,
               imageName: m.image_name || null,
+              attachments: parseChatAttachments(m),
               createdAt: m.created_at,
             })),
           });
@@ -1508,19 +1540,25 @@ export function createTaskFlowServer(options = {}) {
           });
           return res.end(buf);
         }
-        // v1.6.0: chat image upload + member-only serving
-        const chatImageMatch = subPath.match(/^chat-images\/([^/]+)$/);
-        if (method === "GET" && chatImageMatch) {
-          const fileId = decodeURIComponent(chatImageMatch[1]);
+        // v1.6.0 chat images; v1.7.0 generalized to /chat-files (any file type).
+        // Only images (magic-byte sniffed) and PDFs render inline — everything
+        // else downloads as application/octet-stream so HTML/SVG can never
+        // execute in the app origin.
+        const chatFileMatch = subPath.match(/^chat-(?:files|images)\/([^/]+)$/);
+        if (method === "GET" && chatFileMatch) {
+          const fileId = decodeURIComponent(chatFileMatch[1]);
           const frow = db
-            .prepare("SELECT name, mime, data FROM chat_images WHERE id = ? AND group_id = ?")
+            .prepare("SELECT name, mime, data FROM chat_files WHERE id = ? AND group_id = ?")
             .get(fileId, groupId);
-          if (!frow) return sendHttp(res, 404, { error: "Gambar chat tidak ditemukan" });
+          if (!frow) return sendHttp(res, 404, { error: "Berkas chat tidak ditemukan" });
           const buf = Buffer.isBuffer(frow.data) ? frow.data : Buffer.from(frow.data);
+          const sniffed = sniffImageMime(buf);
+          const inline = Boolean(sniffed) || frow.mime === "application/pdf";
+          const servedMime = sniffed || (inline ? "application/pdf" : "application/octet-stream");
           res.writeHead(200, {
-            "Content-Type": frow.mime || "image/png",
+            "Content-Type": servedMime,
             "Content-Length": String(buf.length),
-            "Content-Disposition": `inline; filename*=UTF-8''${encodeURIComponent(frow.name || "image")}`,
+            "Content-Disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(frow.name || "file")}`,
             // Desktop WebView + web app fetch this cross-origin with an Authorization header.
             "Access-Control-Allow-Origin": "*",
             "X-Content-Type-Options": "nosniff",
@@ -1528,25 +1566,39 @@ export function createTaskFlowServer(options = {}) {
           });
           return res.end(buf);
         }
-        if (method === "POST" && subPath === "chat-images") {
+        if (method === "POST" && (subPath === "chat-files" || subPath === "chat-images")) {
+          // /chat-images is kept as a legacy alias for v1.6.0 desktop clients and
+          // keeps the strict v1.6.0 rule: images only, verified by magic bytes.
           if (!rateLimitHttp(req, res, "httpWrite", rateLimitConfig.httpWrite)) return;
           const body = await readJsonBody(req);
-          const rawName = String(body.name || "image").replace(/[\r\n]/g, "").slice(0, 120) || "image";
+          const rawName = sanitizeChatFileName(body.name);
           const buf = Buffer.from(String(body.dataBase64 || ""), "base64");
-          if (!buf.length) return sendHttp(res, 400, { error: "Gambar kosong" });
-          if (buf.length > CHAT_IMAGE_MAX_BYTES) {
-            return sendHttp(res, 400, { error: `Gambar terlalu besar (maksimal ${Math.round(CHAT_IMAGE_MAX_BYTES / 1_000_000)} MB)` });
+          if (!buf.length) return sendHttp(res, 400, { error: "Berkas kosong" });
+          if (buf.length > CHAT_FILE_MAX_BYTES) {
+            return sendHttp(res, 400, { error: `Berkas terlalu besar (maksimal ${Math.round(CHAT_FILE_MAX_BYTES / 1_000_000)} MB)` });
           }
-          const mime = sniffImageMime(buf);
-          if (!mime || !CHAT_IMAGE_MIMES.has(mime)) {
+          const sniffed = sniffImageMime(buf);
+          if (subPath === "chat-images" && !sniffed) {
             return sendHttp(res, 400, { error: "Format gambar tidak didukung (gunakan PNG, JPG, GIF, atau WebP)" });
           }
+          const declaredMime = SAFE_MIME_RE.test(String(body.mime || ""))
+            ? String(body.mime).toLowerCase()
+            : "";
+          // Stored mime is display metadata only; serving re-sniffs images and
+          // forces everything non-inline-able to octet-stream (see GET above).
+          const mime = sniffed || declaredMime || "application/octet-stream";
           const fileId = uid();
           db.prepare(
-            `INSERT INTO chat_images (id, group_id, uploader_id, uploader_name, name, mime, size, data, created_at)
+            `INSERT INTO chat_files (id, group_id, uploader_id, uploader_name, name, mime, size, data, created_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           ).run(fileId, groupId, user.id, user.name, rawName, mime, buf.length, buf, nowIso());
-          return sendHttp(res, 201, { fileId, mime, size: buf.length });
+          return sendHttp(res, 201, {
+            fileId,
+            name: rawName,
+            mime,
+            size: buf.length,
+            kind: sniffed ? "image" : "file",
+          });
         }
         const memberRoleMatch = subPath.match(/^members\/([^/]+)\/role$/);
         if (method === "POST" && memberRoleMatch) {
@@ -1833,19 +1885,36 @@ export function createTaskFlowServer(options = {}) {
             if (hitRateLimit(`ws-chat:${user.id}`, rateLimitConfig.wsChat) !== null) {
               return sendJson(ws, { type: "error", error: "Pesan terlalu cepat. Tunggu sebentar lalu kirim lagi." });
             }
-            const { groupId, text, clientId, imageFileId } = msg;
+            const { groupId, text, clientId } = msg;
             const role = getRole(groupId, user.id);
             if (!role) return sendJson(ws, { type: "error", error: "Bukan anggota grup" });
             const clean = String(text || "").trim().slice(0, 2000);
-            // v1.6.0: optional image attached via POST /chat-images (must belong to this group)
-            let image = null;
-            if (imageFileId) {
-              image =
+            // v1.7.0: one optional attachment (any file ≤2 MB, uploaded via
+            // POST /chat-files). `imageFileId` is the legacy v1.6.0 field kept
+            // for old desktop clients. The file must belong to this group AND
+            // to the sender — identity is never trusted from the payload.
+            const fileRef = msg.file && typeof msg.file === "object" ? msg.file : msg.imageFileId ? { id: msg.imageFileId } : null;
+            let attFile = null;
+            if (fileRef && fileRef.id) {
+              attFile =
                 db
-                  .prepare("SELECT id, name FROM chat_images WHERE id = ? AND group_id = ?")
-                  .get(String(imageFileId), groupId) || null;
+                  .prepare(
+                    "SELECT id, name, mime, size FROM chat_files WHERE id = ? AND group_id = ? AND uploader_id = ?",
+                  )
+                  .get(String(fileRef.id), groupId, user.id) || null;
             }
-            if (!clean && !image) return;
+            if (!clean && !attFile) return;
+            const attachments = attFile
+              ? [
+                  {
+                    id: attFile.id,
+                    name: attFile.name || "file",
+                    mime: attFile.mime || "application/octet-stream",
+                    size: attFile.size || 0,
+                  },
+                ]
+              : [];
+            const isImageAtt = Boolean(attFile) && String(attFile.mime || "").startsWith("image/");
             const message = {
               id: uid(),
               groupId,
@@ -1854,14 +1923,15 @@ export function createTaskFlowServer(options = {}) {
               userPicture: user.picture || "",
               userRole: normalizeRole(role) || "staff",
               text: clean,
-              imageFileId: image ? image.id : null,
-              imageName: image ? image.name : null,
+              imageFileId: isImageAtt ? attFile.id : null,
+              imageName: isImageAtt ? attFile.name : null,
+              attachments,
               clientId: clientId || null,
               createdAt: nowIso(),
             };
             db.prepare(
-              `INSERT INTO chat_messages (id, group_id, user_id, user_name, user_picture, text, created_at, user_role, image_file_id, image_name)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              `INSERT INTO chat_messages (id, group_id, user_id, user_name, user_picture, text, created_at, user_role, image_file_id, image_name, attachment_json)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             ).run(
               message.id,
               groupId,
@@ -1873,18 +1943,24 @@ export function createTaskFlowServer(options = {}) {
               message.userRole,
               message.imageFileId,
               message.imageName,
+              JSON.stringify(attachments),
             );
+            if (attFile) {
+              db.prepare("UPDATE chat_files SET attached_message_id = ? WHERE id = ?").run(message.id, attFile.id);
+            }
             // Keep last 2000 messages per group bounded
             db.prepare(
               `DELETE FROM chat_messages WHERE group_id = ? AND id NOT IN (
                  SELECT id FROM chat_messages WHERE group_id = ? ORDER BY created_at DESC LIMIT 2000
                )`,
             ).run(groupId, groupId);
-            // v1.6.0: drop uploaded images that were never attached (1h grace) or
-            // whose message aged out of the 2000-message window
+            // v1.6.0/v1.7.0: drop uploaded files that were never attached (1h
+            // grace) or whose message aged out of the 2000-message window
             db.prepare(
-              `DELETE FROM chat_images WHERE group_id = ? AND created_at < ? AND id NOT IN (
-                 SELECT image_file_id FROM chat_messages WHERE group_id = ? AND image_file_id IS NOT NULL
+              `DELETE FROM chat_files WHERE group_id = ? AND created_at < ? AND (
+                 attached_message_id IS NULL OR attached_message_id NOT IN (
+                   SELECT id FROM chat_messages WHERE group_id = ?
+                 )
                )`,
             ).run(groupId, new Date(Date.now() - 60 * 60 * 1000).toISOString(), groupId);
             broadcastToGroup(groupId, { type: "chat-message", message });

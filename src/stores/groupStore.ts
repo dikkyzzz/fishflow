@@ -107,7 +107,7 @@ interface GroupStoreState {
   selectCloudGroup: (groupId: string) => Promise<void>;
   importPersonalTasksToActiveGroup: () => Promise<number>;
 
-  sendChatMessage: (text: string, imageFileId?: string | null) => void;
+  sendChatMessage: (text: string, attachment?: { id: string; name: string } | null) => void;
   /** v1.6.0: set group description (owner/lead only; server enforced). */
   setGroupDescription: (groupId: string, description: string) => Promise<boolean>;
   markChatRead: () => void;
@@ -346,8 +346,14 @@ function connectWebSocket(set: (partial: Partial<GroupStoreState>) => void, get:
           });
         }
         if (m.userId !== get().user?.id && !(get().rightPanelOpen && get().rightPanelTab === "chat" && isActiveGroup)) {
+          const firstAtt = m.attachments?.[0] ?? null;
+          const attToast = firstAtt
+            ? String(firstAtt.mime || "").startsWith("image/")
+              ? t("chat.imageToast")
+              : t("chat.fileToast")
+            : "";
           toast.message(m.userName, {
-            description: m.text.slice(0, 120) || (m.imageFileId ? t("chat.imageToast") : ""),
+            description: m.text.slice(0, 120) || attToast,
             duration: 3500,
           });
         }
@@ -1232,10 +1238,10 @@ export const useGroupStore = create<GroupStoreState>((set, get) => ({
     return localTasks.length;
   },
 
-  sendChatMessage: (text, imageFileId) => {
+  sendChatMessage: (text, attachment) => {
     const clean = text.trim().slice(0, 2000);
     const { activeGroupId, user } = get();
-    if (!clean && !imageFileId) return;
+    if (!clean && !attachment) return;
     if (activeGroupId === PERSONAL_GROUP_ID || !user) return;
     const clientId = createId();
 
@@ -1245,7 +1251,7 @@ export const useGroupStore = create<GroupStoreState>((set, get) => ({
           type: "chat-send",
           groupId: activeGroupId,
           text: clean,
-          imageFileId: imageFileId || null,
+          file: attachment ? { id: attachment.id, name: attachment.name } : null,
           clientId,
         }),
       );
