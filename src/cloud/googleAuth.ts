@@ -49,11 +49,22 @@ async function sha256Base64Url(text: string): Promise<string> {
   return base64UrlEncode(new Uint8Array(digest));
 }
 
-/** Public redirect URI registered on the Google "Web application" OAuth client. */
+/**
+ * Public redirect URI registered on the Google "Web application" OAuth client.
+ *
+ * Google matches `redirect_uri` byte-for-byte against the Authorized redirect
+ * URIs list, which holds the canonical apex `https://realfish.biz.id/app/auth/callback`.
+ * When the app is opened via `www.realfish.biz.id` (the site also answers there),
+ * `window.location.origin` would yield `https://www.realfish.biz.id/...` and Google
+ * rejects the request with `Error 400: redirect_uri_mismatch`. Strip a leading
+ * `www.` so the registered apex URI is always sent; the callback page itself is
+ * served on both hosts, so the round-trip still completes.
+ */
 export function buildWebRedirectUri(): string {
   const base = import.meta.env.BASE_URL || "/";
   const suffix = base.endsWith("/") ? base : `${base}/`;
-  return `${window.location.origin}${suffix}auth/callback`;
+  const origin = window.location.origin.replace(/^(https?:\/\/)www\./i, "$1");
+  return `${origin}${suffix}auth/callback`;
 }
 
 /**
