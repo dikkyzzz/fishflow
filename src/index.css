@@ -537,7 +537,14 @@ html:not(.dark) .brand-pill [data-testid="group-switcher-trigger"] svg {
 /* ---- Web welcome hero: make the gate a full-height dark landing ----------- */
 .welcome-hero {
   min-height: 100%;
-  padding: 22px 20px 40px;
+  /* Top-align the content block (asymmetric padding) so the headline + CTAs sit
+     optically centered while the showcase frame peeks in below on short viewports. */
+  justify-content: flex-start;
+  padding: clamp(56px, 15vh, 190px) 20px 40px;
+}
+
+.welcome-glow {
+  top: 32%;
 }
 
 /* Soft brand interpolation on the headline: white → sky → indigo (antislop's
@@ -690,6 +697,17 @@ html:not(.dark) .brand-pill [data-testid="group-switcher-trigger"] svg {
   .welcome-beams,
   .specular-button__light {
     animation: none !important;
+  }
+}
+
+/* Small / short viewports: the showcase preview is decoration only, drop it so
+   the headline and CTAs are never pushed off screen. */
+@media (max-width: 720px), (max-height: 640px) {
+  .welcome-showcase {
+    display: none;
+  }
+  .welcome-hero {
+    padding-top: clamp(40px, 10vh, 72px);
   }
 }
 
