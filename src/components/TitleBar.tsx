@@ -6,12 +6,10 @@ import {
   LogIn,
   MessageSquare,
   Minus,
-  Moon,
   Pin,
   Plus,
   Settings2,
   Square,
-  Sun,
   Users,
   X,
 } from "lucide-react";
@@ -94,40 +92,39 @@ export function TitleBar() {
   return (
     <header
       data-tauri-drag-region="deep"
-      className={cn(
-        "relative z-30 flex shrink-0 items-center justify-between border-b border-border bg-background select-none",
-        ultraCompact ? "h-10 pl-2" : veryNarrow ? "h-11 pl-2.5" : "h-12 pl-3",
-      )}
+      className="brand-header relative z-30 flex shrink-0 items-center select-none"
     >
-      {/* Left: brand + group switcher */}
-      <div data-tauri-drag-region="deep" className="flex items-center gap-2 min-w-0 flex-1 mr-1.5">
-        <div className="flex items-center gap-1.5 shrink-0" data-tauri-drag-region="false">
-          <FishFlowLogo size={ultraCompact ? 22 : 26} className="rounded-md shadow-xs shrink-0" />
-          {!veryNarrow && (
-            <h1 className="text-sm font-semibold tracking-tight text-foreground">FishFlow</h1>
+      {/* v1.9.0: the whole title bar is one floating glass pill (antislop-style nav) */}
+      <div data-tauri-drag-region="deep" className="brand-pill">
+        {/* Left: brand + group switcher */}
+        <div data-tauri-drag-region="deep" className="flex items-center gap-1.5 min-w-0 flex-1 mr-1">
+          <div className="flex items-center gap-1.5 shrink-0" data-tauri-drag-region="false">
+            <FishFlowLogo size={ultraCompact ? 22 : 26} className="rounded-md shadow-xs shrink-0" />
+            {!veryNarrow && (
+              <h1 className="text-sm font-semibold tracking-tight text-foreground">FishFlow</h1>
+            )}
+          </div>
+
+          <GroupSwitcher compact={veryNarrow} tiny={ultraCompact} />
+
+          {activeCloudGroup && !veryNarrow && (
+            <button
+              type="button"
+              data-tauri-drag-region="false"
+              data-tour="group-members"
+              onClick={() => setGroupManageOpen(true)}
+              title={t("group.openMembers")}
+              aria-label={t("group.openMembers")}
+              className="brand-chip hidden sm:inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] text-muted-foreground hover:text-foreground cursor-pointer shrink-0"
+            >
+              <Users className="h-3 w-3" />
+              <span className="tabular-nums">{activeCloudGroup.memberCount}</span>
+            </button>
           )}
         </div>
 
-        <GroupSwitcher compact={veryNarrow} tiny={ultraCompact} />
-
-        {activeCloudGroup && !veryNarrow && (
-          <button
-            type="button"
-            data-tauri-drag-region="false"
-            data-tour="group-members"
-            onClick={() => setGroupManageOpen(true)}
-            title={t("group.openMembers")}
-            aria-label={t("group.openMembers")}
-            className="hidden sm:inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer shrink-0"
-          >
-            <Users className="h-3 w-3" />
-            <span className="tabular-nums">{activeCloudGroup.memberCount}</span>
-          </button>
-        )}
-      </div>
-
-      {/* Right controls */}
-      <div className="flex h-full items-center shrink-0" data-tauri-drag-region="false">
+        {/* Right controls */}
+        <div className="flex h-full items-center shrink-0" data-tauri-drag-region="false">
         <div className={cn("flex items-center gap-0.5", veryNarrow ? "pr-1" : "gap-1 px-1.5")}>
           <Tooltip>
             <TooltipTrigger asChild>
@@ -143,8 +140,8 @@ export function TitleBar() {
                 }}
                 aria-label={t("titleBar.newTask")}
                 className={cn(
-                  "rounded-lg shadow-xs",
-                  veryNarrow ? "h-7 w-7 p-0" : "h-8 gap-1.5 px-2.5 text-xs",
+                  "rounded-full shadow-[0_8px_20px_-8px_rgba(59,91,245,0.7)] transition-transform active:scale-95",
+                  veryNarrow ? "h-7 w-7 p-0" : "h-8 gap-1.5 px-3 text-xs",
                 )}
               >
                 <Plus className="h-3.5 w-3.5" />
@@ -174,7 +171,7 @@ export function TitleBar() {
                   onClick={() => setAuthDialogOpen(true)}
                   aria-label="Login Google"
                   data-testid="login-google-button"
-                  className={cn("rounded-lg", veryNarrow ? "h-7 w-7 p-0" : "h-8 gap-1 px-2 text-xs")}
+                  className={cn("brand-chip rounded-full", veryNarrow ? "h-7 w-7 p-0" : "h-8 gap-1 px-2.5 text-xs")}
                 >
                   <LogIn className="h-3.5 w-3.5" />
                   {!veryNarrow && <span className="hidden lg:inline">Login</span>}
@@ -199,7 +196,7 @@ export function TitleBar() {
                 data-tour="chat-panel"
                 aria-pressed={rightPanelOpen}
                 className={cn(
-                  "relative rounded-lg",
+                  "brand-chip relative rounded-full",
                   rightPanelOpen && "bg-accent text-foreground ring-1 ring-border",
                 )}
               >
@@ -232,7 +229,7 @@ export function TitleBar() {
                   aria-pressed={alwaysOnTop}
                   aria-label="Always on Top"
                   className={cn(
-                    "rounded-lg",
+                    "brand-chip rounded-full",
                     veryNarrow ? "h-7 w-7" : "h-8 w-8",
                     alwaysOnTop && "bg-accent text-foreground ring-1 ring-border",
                   )}
@@ -248,15 +245,18 @@ export function TitleBar() {
 
           <Tooltip>
             <TooltipTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                onClick={() => void setTheme(isDarkEffective ? "light" : "dark")}
+              <button
+                type="button"
+                role="switch"
+                aria-checked={isDarkEffective}
                 aria-label="Toggle theme"
-                className={cn("rounded-lg", veryNarrow ? "h-7 w-7" : "h-8 w-8")}
+                onClick={() => void setTheme(isDarkEffective ? "light" : "dark")}
+                className="brand-chip flex h-8 w-8 items-center justify-center rounded-full cursor-pointer"
               >
-                {isDarkEffective ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5" />}
-              </Button>
+                <span className="as-switch" data-on={isDarkEffective ? "true" : "false"} aria-hidden="true">
+                  <span className="as-switch__thumb" />
+                </span>
+              </button>
             </TooltipTrigger>
             <TooltipContent side="bottom">
               {theme === "system" ? t("titleBar.themeSystem") : isDarkEffective ? t("titleBar.switchToLight") : t("titleBar.switchToDark")}
@@ -276,7 +276,7 @@ export function TitleBar() {
                   title={t("titleBar.guideTooltip")}
                   data-testid="replay-tour-button"
                   data-tour="help-button"
-                  className={cn("rounded-lg", veryNarrow ? "h-7 w-7" : "h-8 w-8")}
+                  className={cn("brand-chip rounded-full", veryNarrow ? "h-7 w-7" : "h-8 w-8")}
                 >
                   <CircleHelp className="h-3.5 w-3.5" />
                 </Button>
@@ -294,7 +294,7 @@ export function TitleBar() {
                 aria-label="Settings"
                 data-tour="settings-button"
                 data-testid="open-settings-button"
-                className={cn("rounded-lg", veryNarrow ? "h-7 w-7" : "h-8 w-8")}
+                className={cn("brand-chip rounded-full", veryNarrow ? "h-7 w-7" : "h-8 w-8")}
               >
                 <Settings2 className="h-3.5 w-3.5" />
               </Button>
@@ -303,49 +303,50 @@ export function TitleBar() {
           </Tooltip>
         </div>
 
-        {/* Native-style window controls */}
-        {tauri && (
-          <div className="flex h-full items-center ml-0.5">
-            <button
-              type="button"
-              onClick={() => void minimizeWindow()}
-              aria-label="Minimize window"
-              className={cn(
-                "flex h-full items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground transition-colors cursor-default",
-                ultraCompact ? "w-8" : veryNarrow ? "w-9" : "w-11",
-              )}
-            >
-              <Minus className="h-4 w-4 stroke-[1.5]" />
-            </button>
-            <button
-              type="button"
-              onClick={() => void toggleMaximizeWindow()}
-              aria-label={isMaximized ? "Restore window" : "Maximize window"}
-              className={cn(
-                "flex h-full items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground transition-colors cursor-default",
-                ultraCompact ? "w-8" : veryNarrow ? "w-9" : "w-11",
-              )}
-            >
-              {isMaximized ? (
-                <Copy className="h-3.5 w-3.5 stroke-[1.5]" />
-              ) : (
-                <Square className="h-3.5 w-3.5 stroke-[1.5]" />
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => void requestCloseWindow()}
-              aria-label="Close to tray"
-              title={t("titleBar.closeTitle")}
-              className={cn(
-                "flex h-full items-center justify-center text-muted-foreground hover:bg-red-600 hover:text-white transition-colors cursor-default",
-                ultraCompact ? "w-8" : veryNarrow ? "w-9" : "w-11",
-              )}
-            >
-              <X className="h-4 w-4 stroke-[1.5]" />
-            </button>
-          </div>
-        )}
+          {/* Native-style window controls (desktop only) */}
+          {tauri && (
+            <div className="flex h-full items-center ml-0.5">
+              <button
+                type="button"
+                onClick={() => void minimizeWindow()}
+                aria-label="Minimize window"
+                className={cn(
+                  "brand-chip flex h-7 items-center justify-center rounded-full text-muted-foreground hover:text-foreground cursor-default",
+                  ultraCompact ? "w-7" : veryNarrow ? "w-7" : "w-8",
+                )}
+              >
+                <Minus className="h-4 w-4 stroke-[1.5]" />
+              </button>
+              <button
+                type="button"
+                onClick={() => void toggleMaximizeWindow()}
+                aria-label={isMaximized ? "Restore window" : "Maximize window"}
+                className={cn(
+                  "brand-chip flex h-7 items-center justify-center rounded-full text-muted-foreground hover:text-foreground cursor-default",
+                  ultraCompact ? "w-7" : veryNarrow ? "w-7" : "w-8",
+                )}
+              >
+                {isMaximized ? (
+                  <Copy className="h-3.5 w-3.5 stroke-[1.5]" />
+                ) : (
+                  <Square className="h-3.5 w-3.5 stroke-[1.5]" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => void requestCloseWindow()}
+                aria-label="Close to tray"
+                title={t("titleBar.closeTitle")}
+                className={cn(
+                  "flex h-7 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-red-600 hover:text-white cursor-default",
+                  ultraCompact ? "w-7" : veryNarrow ? "w-7" : "w-8",
+                )}
+              >
+                <X className="h-4 w-4 stroke-[1.5]" />
+              </button>
+            </div>
+          )}
+        </div>
       </div>
     </header>
   );

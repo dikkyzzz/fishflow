@@ -141,8 +141,8 @@ export function TaskCardVisual({
           : isPlaceholder
             ? "border-dashed border-zinc-400/70 bg-zinc-200/40 dark:border-zinc-600 dark:bg-zinc-800/35"
             : perms.canDrag
-              ? "card-motif border-[#d4d4d8] bg-card shadow-none hover:border-zinc-400 dark:border-zinc-700 dark:hover:border-zinc-500 cursor-grab active:cursor-grabbing"
-              : "card-motif border-[#d4d4d8] bg-card shadow-none hover:border-zinc-400 dark:border-zinc-700 cursor-pointer",
+              ? "card-lift card-motif border-[#d4d4d8] bg-card shadow-none hover:border-zinc-400 dark:border-zinc-700 dark:hover:border-zinc-500 cursor-grab active:cursor-grabbing"
+              : "card-lift card-motif border-[#d4d4d8] bg-card shadow-none hover:border-zinc-400 dark:border-zinc-700 cursor-pointer",
         dense ? "px-2 pb-1.5 pt-2" : compact ? "px-2.5 pb-2 pt-2.5" : "px-3 pb-2.5 pt-3",
       )}
       data-priority={task.priority}

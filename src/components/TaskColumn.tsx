@@ -180,13 +180,11 @@ export const TaskColumn = memo(function TaskColumn({
       aria-label={`${displayTitle} column`}
       data-column-id={id}
       className={cn(
-        "group/section relative flex h-full min-h-0 min-w-[152px] flex-1 flex-col overflow-hidden rounded-md border bg-column transition-colors duration-150",
-        isColumnDragging && "opacity-35",
+        "group/section relative flex h-full min-h-0 min-w-[152px] flex-1 flex-col overflow-hidden rounded-md border transition-colors duration-150",
         highlighted
           ? "border-[#0284c7]/60 bg-column-drop ring-1 ring-[#0284c7]/25"
-          : isBeingDragged
-            ? "border-border"
-            : "border-border hover:border-zinc-300 dark:hover:border-zinc-600",
+          : cn("column-glass", isBeingDragged ? "border-border" : "border-border hover:border-zinc-300 dark:hover:border-zinc-600"),
+        isColumnDragging && "opacity-35",
       )}
     >
       {/* Column header */}
