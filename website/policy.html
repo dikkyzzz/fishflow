@@ -11,7 +11,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
   <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
   <link rel="preload" href="/assets/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/styles.css?v=3">
+  <link rel="stylesheet" href="/styles.css?v=5">
   <script src="/theme-init.js"></script>
 </head>
 <body>
@@ -23,7 +23,7 @@
         <img src="/assets/logo.svg" width="34" height="34" alt="">
         <span class="brand-text">
           <span class="brand-name">FishFlow</span>
-          <span class="brand-sub">Kanban untuk Windows</span>
+          <span class="brand-sub">Kanban untuk Windows &amp; Linux</span>
         </span>
       </a>
 
@@ -78,7 +78,7 @@
         </div>
         <div class="legal-meta-box">
           <div><span class="lbl">Terakhir diperbarui</span>27 Desember 2026</div>
-          <div><span class="lbl">Berlaku untuk versi</span>FishFlow 1.3.0 dan situs realfish.biz.id</div>
+          <div><span class="lbl">Berlaku untuk versi</span>FishFlow 1.8.0 dan situs realfish.biz.id</div>
           <div><span class="lbl">Kontak privasi</span><a href="mailto:privacy@realfish.biz.id">privacy@realfish.biz.id</a></div>
         </div>
       </div>
@@ -160,7 +160,7 @@
                 <tr>
                   <td><strong>Grup</strong></td>
                   <td>Nama grup, kode undangan utama, kode Pengamat, ID pembuat grup, pengaturan persetujuan Selesai (<code>requireDoneApproval</code>), nomor revisi papan, waktu pembuatan &amp; pembaruan</td>
-                  <td>Dibuat oleh Pemilik; kode dibuat acak oleh server</td>
+                  <td>Dibuat oleh Admin; kode dibuat acak oleh server</td>
                 </tr>
                 <tr>
                   <td><strong>Keanggotaan</strong></td>
@@ -216,7 +216,8 @@
               </ul>
             </li>
             <li><strong>Penyimpanan WebView lokal (<code>localStorage</code>)</strong> di profil aplikasi Windows Anda, untuk hal-hal kecil seperti: penanda bahwa panduan interaktif sudah selesai (<code>taskflow.tour.completed.v1.&lt;userId&gt;</code>), nama lokal penulis aktivitas (<code>taskflow.lastUserName</code>), cache pengaturan (<code>taskflow.settings.cache.v1</code>), dan tanda tenggat yang sudah dinotifikasi.</li>
-            <li><strong>Cache jendela &amp; data WebView2 Windows</strong> yang dikelola otomatis oleh runtime WebView2 pada sistem operasi.</li>
+            <li><strong>Cache jendela &amp; data WebView2 Windows</strong> yang dikelola otomatis oleh runtime WebView2 pada sistem operasi. Pada paket Linux, data lokal tersimpan di direktori data aplikasi (WebKitGTK) dengan skema yang sama.</li>
+            <li><strong>Versi web/PWA (<code>realfish.biz.id/app/</code>):</strong> tidak memakai database lokal sama sekali. Browser hanya menyimpan token sesi login, preferensi server (<code>fishflow.web.cloud_auth_session_v1</code>, <code>fishflow.web.cloud_server_prefs_v1</code>), tema/bahasa, penanda panduan interaktif, dan cache service worker untuk aset aplikasi — semuanya di <code>localStorage</code>/<code>sessionStorage</code>/Cache Storage milik browser Anda dan dapat dihapus dengan keluar (Sign out) atau membersihkan data situs.</li>
           </ul>
           <p>
             Jika Anda mengaktifkan <em>Launch on Startup</em>, aplikasi mendaftarkan entri autostart di Windows untuk akun pengguna Windows Anda. Jika Anda mengaktifkan notifikasi tenggat, Windows menampilkan pemberitahuan lokal dari aplikasi.
@@ -227,10 +228,10 @@
           <h2><span class="h-num">04</span>Siapa yang Bisa Melihat Data Anda</h2>
           <p>Visibilitas data dibedakan secara ketat antara publik, anggota grup, dan pengelola server:</p>
           <ul>
-            <li><strong>Tidak ada papan publik.</strong> Halaman website <code>realfish.biz.id</code> bersifat statis dan tidak menampilkan daftar pengguna, daftar grup, papan tugas, maupun isi chat siapa pun. Endpoint papan, log, chat, dan info grup di server memerlukan token sesi yang valid serta status keanggotaan aktif.</li>
-            <li><strong>Semua anggota satu grup dapat melihat data profil rekan satu grup.</strong> Daftar anggota grup yang dikirim server memuat <strong>nama, alamat email, URL foto profil, peran, waktu bergabung, dan status sedang online</strong> (<code>online</code>). Dengan kata lain, jika Anda bergabung ke sebuah grup, alamat email Google Anda dapat dilihat oleh sesama anggota grup tersebut (termasuk Staf dan Pengamat).</li>
+            <li><strong>Tidak ada papan publik.</strong> Halaman website <code>realfish.biz.id</code> bersifat statis dan tidak menampilkan daftar pengguna, daftar grup, papan tugas, maupun isi chat siapa pun. Endpoint papan, log, chat, dan info grup di server memerlukan token sesi yang valid serta status keanggotaan aktif — baik dari aplikasi desktop maupun versi web.</li>
+            <li><strong>Semua anggota satu grup dapat melihat data profil rekan satu grup.</strong> Daftar anggota grup yang dikirim server memuat <strong>nama, alamat email, URL foto profil, peran, waktu bergabung, dan status sedang online</strong> (<code>online</code>). Dengan kata lain, jika Anda bergabung ke sebuah grup, alamat email Google Anda dapat dilihat oleh sesama anggota grup tersebut (termasuk Anggota Tim dan Pengamat).</li>
             <li><strong>Isi papan, komentar, chat, dan log terlihat oleh semua anggota grup</strong> yang masih terdaftar di grup tersebut — termasuk Pengamat. Jika Anda menulis sesuatu di papan grup atau chat, semua orang di grup itu bisa membacanya dan menyalinnya.</li>
-            <li><strong>Kode undangan dibatasi berdasarkan peran.</strong> Kode Anggota (<code>code</code>) dan Kode Pengamat (<code>viewerCode</code>) hanya disertakan server dalam respons untuk Pemilik dan Ketua Tim. Untuk Staf dan Pengamat, server mengirim nilai <code>null</code> dan siaran perubahan grup (<code>group-updated</code>) tidak pernah mengandung kode undangan.</li>
+            <li><strong>Kode undangan dibatasi berdasarkan peran.</strong> Kode Anggota Tim (<code>code</code>) dan Kode Pengamat (<code>viewerCode</code>) hanya disertakan server dalam respons untuk Admin dan Ketua Tim. Untuk Anggota Tim dan Pengamat, server mengirim nilai <code>null</code> dan siaran perubahan grup (<code>group-updated</code>) tidak pernah mengandung kode undangan.</li>
             <li><strong>Server tidak membagikan data lintas grup.</strong> Menjadi anggota Grup A tidak memberi Anda akses ke Grup B. Permintaan ke papan grup yang bukan tempat Anda menjadi anggota akan ditolak (HTTP 403).</li>
             <li><strong>Pengelola infrastruktur / pemilik proyek</strong> memiliki akses administratif ke server VPS tempat file database SQLite server disimpan, serta ke panel Cloudflare untuk pengelolaan domain dan tunnel. Akses ini hanya digunakan untuk pemeliharaan, keamanan, pencadangan, dan penanganan permintaan privasi yang sah.</li>
           </ul>
@@ -241,7 +242,7 @@
           <p>Kami memproses data pribadi tersebut semata-mata untuk tujuan berikut:</p>
           <ul>
             <li><strong>Menjalankan fungsi inti produk:</strong> mengautentikasi pengguna lewat Google, membuat dan memelihara sesi login, menyinkronkan papan tugas antar perangkat/anggota secara real-time, menampilkan PIC dan komentar, serta menyediakan chat dan log aktivitas.</li>
-            <li><strong>Penegakan aturan peran &amp; keamanan:</strong> memeriksa izin setiap operasi papan di server agar Staf atau Pengamat tidak dapat melakukan aksi di luar kewenangannya, mencatat siapa melakukan perubahan secara tidak dapat dipalsukan klien, serta menerapkan <em>rate limiting</em> untuk mencegah penyalahgunaan, spam, dan serangan brute-force.</li>
+            <li><strong>Penegakan aturan peran &amp; keamanan:</strong> memeriksa izin setiap operasi papan di server agar Anggota Tim atau Pengamat tidak dapat melakukan aksi di luar kewenangannya, mencatat siapa melakukan perubahan secara tidak dapat dipalsukan klien, serta menerapkan <em>rate limiting</em> untuk mencegah penyalahgunaan, spam, dan serangan brute-force.</li>
             <li><strong>Keandalan layanan:</strong> menjalankan pencadangan database rutin dan pemulihan data bila terjadi kerusakan pada database utama server.</li>
             <li><strong>Komunikasi dukungan:</strong> merespons pertanyaan, laporan masalah, atau permintaan penghapusan data yang Anda kirimkan melalui email kontak resmi.</li>
           </ul>
@@ -301,7 +302,7 @@
             <li><strong>Profil pengguna &amp; data grup:</strong> disimpan selama akun Anda digunakan atau selama grup masih ada, hingga dihapus sesuai mekanisme di bagian 10.</li>
             <li><strong>Sesi login:</strong> token sesi kedaluwarsa secara otomatis setelah <strong>30 hari</strong>. Sesi yang sudah kedaluwarsa dihapus dari tabel <code>sessions</code> ketika token tersebut dipakai untuk mengakses server, dan sesi aktif dihapus segera saat Anda logout.</li>
             <li><strong>Batas penyimpanan chat dan log per grup:</strong> untuk menjaga ukuran database tetap wajar, server menyimpan <strong>hingga 2.000 pesan chat terakhir per grup</strong> dan <strong>hingga 1.000 entri log aktivitas terakhir per grup</strong>. Pesan atau log lama di luar jumlah tersebut otomatis dihapus secara bertahap saat pesan/log baru ditambahkan.</li>
-            <li><strong>Penghapusan grup atau anggota:</strong> saat Pemilik menghapus grup, basis data utama menghapus grup tersebut beserta relasi anggota, papan, chat, dan log aktivitasnya (menggunakan relasi <code>ON DELETE CASCADE</code>). Saat seorang anggota keluar atau dikeluarkan, baris keanggotaannya dihapus; pesan chat dan log aktivitas yang pernah ia buat sebelum keluar tetap tersimpan di grup tersebut.</li>
+            <li><strong>Penghapusan grup atau anggota:</strong> saat Admin menghapus grup, basis data utama menghapus grup tersebut beserta relasi anggota, papan, chat, dan log aktivitasnya (menggunakan relasi <code>ON DELETE CASCADE</code>). Saat seorang anggota keluar atau dikeluarkan, baris keanggotaannya dihapus; pesan chat dan log aktivitas yang pernah ia buat sebelum keluar tetap tersimpan di grup tersebut.</li>
             <li><strong>Salinan cadangan harian (backup):</strong> server menjalankan skrip cadangan harian (<code>VACUUM INTO</code>) ke direktori terpisah di VPS yang sama untuk berjaga-jaga terhadap kerusakan data. Skrip ini menyimpan snapshot SQLite penuh dengan <strong>masa simpan 14 hari</strong> (snapshot yang berumur lebih dari 14 hari otomatis dihapus). Konsekuensinya, data yang telah Anda hapus dari database aktif mungkin masih tersisa dalam snapshot cadangan yang belum lewat masa 14 hari, dan baru terhapus permanen saat rotasi backup mencapai umur tersebut.</li>
           </ul>
         </section>
@@ -325,15 +326,15 @@
                 </tr>
                 <tr>
                   <td><strong>Keluar dari Grup Cloud</strong></td>
-                  <td>Buka <em>Grup &amp; Anggota → Keluar Grup</em>. Keanggotaan Anda langsung dihapus, PIC Anda dibersihkan dari tugas grup, dan Anda tidak lagi bisa membuka papan grup tersebut. Untuk Pemilik, wajib <em>Jadikan Pemilik</em> (transfer kepemilikan) ke anggota lain terlebih dahulu atau hapus grup.</td>
+                  <td>Buka <em>Grup &amp; Anggota → Keluar Grup</em>. Keanggotaan Anda langsung dihapus, PIC Anda dibersihkan dari tugas grup, dan Anda tidak lagi bisa membuka papan grup tersebut. Untuk Admin, wajib <em>Jadikan Admin</em> (transfer kepemilikan) ke anggota lain terlebih dahulu atau hapus grup.</td>
                 </tr>
                 <tr>
-                  <td><strong>Menghapus seluruh Grup (Pemilik)</strong></td>
+                  <td><strong>Menghapus seluruh Grup (Admin)</strong></td>
                   <td>Di menu grup, pilih <strong>Hapus Grup untuk Semua</strong>. Seluruh papan cloud, anggota, chat, dan log grup dihapus dari database aktif server untuk semua orang.</td>
                 </tr>
                 <tr>
                   <td><strong>Menghapus komentar atau tugas</strong></td>
-                  <td>Hapus komentar milik Anda sendiri dari detail tugas (Pemilik/Ketua Tim juga dapat menghapus komentar orang lain untuk moderasi). Penghapusan tugas dapat dilakukan oleh Pemilik/Ketua Tim; file bukti penyelesaian milik tugas tersebut ikut dihapus, dan mengganti bukti juga menghapus file bukti lama. Catatan: penghapusan komentar/tugas menghapusnya dari state papan, tetapi entri ringkasan di log aktivitas grup (hingga batas 1.000 entri) tidak otomatis dihapus.</td>
+                  <td>Hapus komentar milik Anda sendiri dari detail tugas (Admin/Ketua Tim juga dapat menghapus komentar orang lain untuk moderasi). Penghapusan tugas dapat dilakukan oleh Admin/Ketua Tim; file bukti penyelesaian milik tugas tersebut ikut dihapus, dan mengganti bukti juga menghapus file bukti lama. Catatan: penghapusan komentar/tugas menghapusnya dari state papan, tetapi entri ringkasan di log aktivitas grup (hingga batas 1.000 entri) tidak otomatis dihapus.</td>
                 </tr>
                 <tr>
                   <td><strong>Logout &amp; menghapus sesi login</strong></td>
@@ -352,7 +353,7 @@
           </div>
 
           <p>
-            <strong>Catatan tentang peran Pengamat (Staf/Viewer) dan penghapusan konten di grup orang lain:</strong> Staf tidak dapat menghapus tugas dari papan grup. Jika Anda adalah Staf yang menulis catatan pada tugas yang boleh Anda ubah, Anda dapat mengosongkan atau mengubah catatan tersebut, atau meminta Ketua Tim/Pemilik grup untuk menghapus tugasnya. Untuk konten milik Anda di grup yang pengelolanya tidak merespons, Anda selalu dapat mengirim permintaan penghapusan ke <code>privacy@realfish.biz.id</code>.
+            <strong>Catatan tentang peran Anggota Tim / Pengamat dan penghapusan konten di grup orang lain:</strong> Anggota Tim tidak dapat menghapus tugas dari papan grup. Jika Anda adalah Anggota Tim yang membuat tugas tersebut, Anda dapat mengubah atau mengosongkan catatannya, atau meminta Ketua Tim/Admin grup untuk menghapus tugasnya. Untuk konten milik Anda di grup yang pengelolanya tidak merespons, Anda selalu dapat mengirim permintaan penghapusan ke <code>privacy@realfish.biz.id</code>.
           </p>
         </section>
 
@@ -392,7 +393,7 @@
             <img src="/assets/logo.svg" width="32" height="32" alt="">
             <span class="brand-name">FishFlow</span>
           </a>
-          <p>Aplikasi Kanban desktop untuk Windows. Dibuat untuk kerja pribadi yang tenang maupun kolaborasi tim yang tertib.</p>
+          <p>Aplikasi Kanban desktop untuk Windows &amp; Linux. Dibuat untuk kerja pribadi yang tenang maupun kolaborasi tim yang tertib.</p>
         </div>
         <div class="footer-cols">
           <div class="footer-col">
@@ -428,6 +429,6 @@
     </div>
   </footer>
 
-  <script src="/script.js?v=4" defer></script>
+  <script src="/script.js?v=5" defer></script>
 </body>
 </html>

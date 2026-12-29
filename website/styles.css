@@ -2290,13 +2290,15 @@ kbd {
   }
 }
 
+@media (max-width: 1280px) {
+  .release-bar .bar-meta {
+    display: none;
+  }
+}
+
 @media (max-width: 640px) {
   .wrap {
     padding: 0 20px;
-  }
-
-  .release-bar .bar-meta {
-    display: none;
   }
 
   .brand-sub {

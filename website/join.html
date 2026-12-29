@@ -4,15 +4,21 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Gabung Grup — FishFlow</title>
-  <meta name="description" content="Buka undangan grup FishFlow langsung di aplikasi Windows hanya dengan satu klik. Kode undangan otomatis terisi di panel Gabung Grup.">
+  <meta name="description" content="Buka undangan grup FishFlow langsung di aplikasi Windows hanya dengan satu klik. Kode undangan otomatis terisi di panel Gabung Grup — atau lanjutkan di versi web.">
   <meta name="robots" content="noindex">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="id_ID">
+  <meta property="og:title" content="Gabung Grup — FishFlow">
+  <meta property="og:description" content="Buka undangan grup FishFlow dengan satu klik, atau lanjutkan di versi web.">
+  <meta property="og:url" content="https://realfish.biz.id/join">
+  <meta property="og:image" content="https://realfish.biz.id/assets/icon-512.png">
   <meta name="theme-color" content="#f4f2ec">
   <link rel="canonical" href="https://realfish.biz.id/join">
   <link rel="icon" href="/assets/favicon.ico" sizes="any">
   <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
   <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
   <link rel="preload" href="/assets/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/styles.css?v=3">
+  <link rel="stylesheet" href="/styles.css?v=5">
   <script src="/theme-init.js"></script>
 </head>
 <body>
@@ -24,7 +30,7 @@
         <img src="/assets/logo.svg" width="34" height="34" alt="">
         <span class="brand-text">
           <span class="brand-name">FishFlow</span>
-          <span class="brand-sub">Kanban untuk Windows</span>
+          <span class="brand-sub">Kanban untuk Windows &amp; Linux</span>
         </span>
       </a>
 
@@ -66,7 +72,7 @@
   <main id="main">
     <section class="join-section">
       <div class="wrap join-wrap">
-        <div class="kicker">Undangan Grup Cloud · FishFlow untuk Windows</div>
+        <div class="kicker">Undangan Grup Cloud · FishFlow untuk Windows, Linux &amp; Web</div>
         <h1 class="join-title">Gabung ke Papan Tim.</h1>
         <p class="join-lede">
           Satu klik untuk membuka aplikasi FishFlow langsung ke <strong>panel Gabung Grup dengan kode sudah terisi</strong>. Anda tinggal memeriksa nama grup lalu menekan <strong>Gabung</strong>.
@@ -105,7 +111,7 @@
 
           <div id="inviteEmptyBlock" hidden>
             <div class="join-card-label">Kode belum tercantum di alamat halaman ini</div>
-            <p class="join-muted">Ketik kode undangan dari Ketua Tim / Pemilik grup, atau minta mereka mengirim tautan undangan lengkap.</p>
+            <p class="join-muted">Ketik kode undangan dari Ketua Tim / Admin grup, atau minta mereka mengirim tautan undangan lengkap.</p>
             <div class="join-input-row">
               <input type="text" id="manualCodeInput" class="join-input" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Contoh: K7M2QX" aria-label="Kode undangan">
               <button type="button" class="btn btn-primary" id="useManualCodeBtn">Gunakan Kode</button>
@@ -121,7 +127,7 @@
             </li>
             <li>
               <strong>Aplikasi terbuka dengan kode sudah terisi.</strong>
-              FishFlow menampilkan pratinjau nama grup dan peran Anda (mis. <em>Staf</em> atau <em>Pengamat</em>). Belum masuk Google? Klik tombol Google di panel itu — kode tetap tersimpan otomatis setelah login.
+              FishFlow menampilkan pratinjau nama grup dan peran Anda (mis. <em>Anggota Tim</em> atau <em>Pengamat</em>). Belum masuk Google? Klik tombol Google di panel itu — kode tetap tersimpan otomatis setelah login.
             </li>
             <li>
               <strong>Tekan “Gabung”.</strong>
@@ -134,7 +140,7 @@
           <div class="join-meta-box">
             <h2>Peran apa yang saya dapat?</h2>
             <p>
-              Peran ditentukan oleh <strong>kode yang diberikan</strong> oleh Pemilik / Ketua Tim: <strong>Kode Anggota</strong> mendaftarkan Anda sebagai <strong>Staf</strong>, sedangkan <strong>Kode Pengamat</strong> sebagai <strong>Pengamat</strong>. Pemilik dapat mengubah peran Anda kapan saja dari menu Kelola Grup.
+              Peran ditentukan oleh <strong>kode yang diberikan</strong> oleh Admin / Ketua Tim: <strong>Kode Anggota Tim</strong> mendaftarkan Anda sebagai <strong>Anggota Tim</strong>, sedangkan <strong>Kode Pengamat</strong> sebagai <strong>Pengamat</strong>. Admin dapat mengubah peran Anda kapan saja dari menu Kelola Grup.
             </p>
           </div>
           <div class="join-meta-box">
@@ -148,11 +154,11 @@
         <div class="join-download-note">
           <div>
             <strong>Belum memasang FishFlow di komputer ini?</strong>
-            <p>Unduh dan jalankan dulu aplikasinya minimal sekali agar Windows mengenali protokol <code>fishflow://</code>, lalu kembali ke halaman ini.</p>
+            <p>Unduh dan jalankan dulu aplikasinya minimal sekali agar Windows mengenali protokol <code>fishflow://</code>, lalu kembali ke halaman ini. <a href="/app/">Versi web</a> juga bisa dipakai langsung tanpa instal — kode undangan ini otomatis terbawa ke aplikasi.</p>
           </div>
           <div class="join-dl-btns">
-            <a class="btn btn-ocean" href="https://github.com/dikkyzzz/fishflow/releases/download/v1.4.2/FishFlow_1.4.2_x64-setup.exe">Unduh Installer v1.4.2</a>
-            <a class="btn btn-dark-outline" href="https://github.com/dikkyzzz/fishflow/releases/download/v1.4.2/fishflow-portable.exe">Portable v1.4.2</a>
+            <a class="btn btn-ocean" href="https://github.com/dikkyzzz/fishflow/releases/download/v1.8.0/FishFlow_1.8.0_x64-setup.exe">Unduh Installer v1.8.0</a>
+            <a class="btn btn-dark-outline" href="https://github.com/dikkyzzz/fishflow/releases/latest" rel="noopener">Semua paket (Linux &amp; Windows)</a>
           </div>
         </div>
       </div>
@@ -161,7 +167,7 @@
 
   <footer class="site-footer">
     <div class="wrap footer-bottom">
-      <span>FishFlow · Kanban desktop untuk Windows</span>
+      <span>FishFlow · Kanban untuk Windows, Linux &amp; Web</span>
       <div class="footer-legal-links">
         <a href="/">Beranda</a>
         <a href="/#izin">Aturan Izin</a>
@@ -171,7 +177,7 @@
     </div>
   </footer>
 
-  <script src="/script.js?v=4"></script>
+  <script src="/script.js?v=5"></script>
   <script src="/join.js"></script>
 </body>
 </html>

@@ -20,6 +20,15 @@ import paramiko  # type: ignore
 FILES = [
     (r"website\index.html", "/home/exmine/fishflow-web/html/index.html"),
     (r"website\join.html", "/home/exmine/fishflow-web/html/join.html"),
+    (r"website\join.js", "/home/exmine/fishflow-web/html/join.js"),
+    (r"website\script.js", "/home/exmine/fishflow-web/html/script.js"),
+    (r"website\styles.css", "/home/exmine/fishflow-web/html/styles.css"),
+    (r"website\theme-init.js", "/home/exmine/fishflow-web/html/theme-init.js"),
+    (r"website\tos.html", "/home/exmine/fishflow-web/html/tos.html"),
+    (r"website\policy.html", "/home/exmine/fishflow-web/html/policy.html"),
+    (r"website\404.html", "/home/exmine/fishflow-web/html/404.html"),
+    (r"website\robots.txt", "/home/exmine/fishflow-web/html/robots.txt"),
+    (r"website\sitemap.xml", "/home/exmine/fishflow-web/html/sitemap.xml"),
 ]
 
 WEB_APP_DIR = r"dist-web"
@@ -119,13 +128,16 @@ def main() -> int:
             print("nginx reloaded")
 
         sftp.close()
-        # Sanity check: the live site must serve v1.4.2 links now.
-        _, stdout, _ = ssh.exec_command("curl -s http://127.0.0.1:8088/ | grep -o 'v1\\.4\\.2' | head -1")
+        # Sanity check: the live site must serve the current release links now.
+        _, stdout, _ = ssh.exec_command("curl -s http://127.0.0.1:8088/ | grep -o 'v1\\.8\\.0' | head -1")
         body = stdout.read().decode().strip()
-        print(f"live check: first v1.4.2 occurrence on / -> {body!r}")
-        _, stdout, _ = ssh.exec_command("curl -s http://127.0.0.1:8088/join | grep -o 'v1\\.4\\.2' | head -1")
+        print(f"live check: first v1.8.0 occurrence on / -> {body!r}")
+        _, stdout, _ = ssh.exec_command("curl -s http://127.0.0.1:8088/join | grep -o 'v1\\.8\\.0' | head -1")
         body = stdout.read().decode().strip()
-        print(f"live check: first v1.4.2 occurrence on /join -> {body!r}")
+        print(f"live check: first v1.8.0 occurrence on /join -> {body!r}")
+        _, stdout, _ = ssh.exec_command("curl -s http://127.0.0.1:8088/ | grep -c 'releases/download/v1\\.4\\.2'")
+        stale = stdout.read().decode().strip()
+        print(f"live check: stale v1.4.2 download links on / -> {stale}")
         if not site_only:
             _, stdout, _ = ssh.exec_command("curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8088/app/")
             code = stdout.read().decode().strip()
