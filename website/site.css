@@ -1915,6 +1915,7 @@ a[aria-disabled="true"] {
   flex-direction: column;
   max-height: calc(100vh - 220px);
   overflow-y: auto;
+  scrollbar-width: thin;
 }
 
 .toc-list a {
