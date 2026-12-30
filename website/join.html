@@ -4,22 +4,22 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Gabung Grup | FishFlow</title>
-  <meta name="description" content="Buka undangan grup FishFlow langsung di aplikasi Windows hanya dengan satu klik. Kode undangan otomatis terisi di panel Gabung Grup, atau lanjutkan di versi web.">
+  <meta name="description" content="Gabung ke papan tim FishFlow menggunakan kode undangan lewat aplikasi desktop atau langsung dari browser.">
   <meta name="robots" content="noindex">
   <meta property="og:type" content="website">
   <meta property="og:locale" content="id_ID">
   <meta property="og:title" content="Gabung Grup | FishFlow">
-  <meta property="og:description" content="Buka undangan grup FishFlow dengan satu klik, atau lanjutkan di versi web.">
+  <meta property="og:description" content="Gabung ke papan tim FishFlow dengan kode undangan.">
   <meta property="og:url" content="https://realfish.biz.id/join">
   <meta property="og:image" content="https://realfish.biz.id/assets/icon-512.png">
-  <meta name="theme-color" content="#f4f1e8">
+  <meta name="theme-color" content="#ffffff">
   <link rel="canonical" href="https://realfish.biz.id/join">
   <link rel="icon" href="/assets/favicon.ico" sizes="any">
   <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
   <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
   <link rel="preload" href="/assets/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/site.css?v=2">
-  <script src="/theme-init.js?v=2"></script>
+  <link rel="stylesheet" href="/site.css?v=3">
+  <script src="/theme-init.js?v=3"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Lewati ke konten utama</a>
@@ -27,24 +27,22 @@
   <header class="site-header">
     <div class="wrap nav-row">
       <a class="brand" href="/" aria-label="FishFlow: Beranda">
-        <img src="/assets/logo.svg" width="34" height="34" alt="">
+        <img src="/assets/logo.svg" width="30" height="30" alt="">
         <span class="brand-text">
           <span class="brand-name">FishFlow</span>
-          <span class="brand-sub">Kanban untuk Windows &amp; Linux</span>
+          <span class="brand-sub">Papan Kanban Pribadi &amp; Tim</span>
         </span>
       </a>
 
       <nav class="nav-links" id="navLinks" aria-label="Navigasi utama">
-        <a class="nav-link" href="/#mode">Dua Mode Papan</a>
-        <a class="nav-link" href="/#izin">Aturan Izin</a>
+        <a class="nav-link" href="/#mode">Cara Kerja</a>
         <a class="nav-link" href="/#fitur">Fitur</a>
+        <a class="nav-link" href="/#izin">Peran Tim</a>
         <a class="nav-link is-current" href="/join" aria-current="page">Gabung Grup</a>
-        <a class="nav-link" href="/tos">Syarat</a>
-        <a class="nav-link" href="/policy">Privasi</a>
       </nav>
 
       <div class="nav-actions">
-        <button type="button" class="theme-toggle" id="themeToggle" aria-label="Gunakan tema gelap" title="Tema gelap">
+        <button type="button" class="theme-toggle" id="themeToggle" aria-label="Gunakan tema gelap" title="Ganti tema">
           <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="4"></circle>
             <path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"></path>
@@ -53,6 +51,10 @@
             <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
           </svg>
         </button>
+
+        <a class="btn btn-outline btn-sm" href="/app/">
+          <span class="hide-xs">Buka Web</span>
+        </a>
 
         <a class="btn btn-primary btn-sm" href="/#download">
           <span class="hide-xs">Unduh</span>
@@ -72,49 +74,48 @@
   <main id="main" tabindex="-1">
     <section class="join-section">
       <div class="wrap join-wrap">
-        <div class="kicker">Undangan Grup Cloud · FishFlow untuk Windows, Linux &amp; Web</div>
-        <h1 class="join-title">Gabung ke Papan Tim.</h1>
+        <span class="kicker">Undangan Grup Tim</span>
+        <h1 class="join-title">Gabung ke Papan Tim</h1>
         <p class="join-lede">
-          Satu klik untuk membuka aplikasi FishFlow langsung ke <strong>panel Gabung Grup dengan kode sudah terisi</strong>. Anda tinggal memeriksa nama grup lalu menekan <strong>Gabung</strong>.
+          Gunakan kode undangan di bawah untuk langsung masuk ke papan grup lewat aplikasi FishFlow di PC atau melalui versi Web.
         </p>
 
         <div class="join-card">
-          <div class="bmkg-bar" aria-hidden="true"><span class="bmkg-b"></span><span class="bmkg-g"></span></div>
-
           <div id="inviteReadyBlock">
-            <div class="join-card-label">Kode Undangan Anda</div>
+            <div class="join-card-label">Kode Undangan</div>
             <div class="join-code-row">
               <code class="join-code" id="inviteCodeText">K7M2QX</code>
-              <span class="join-code-chip">fishflow://join</span>
+              <span class="join-code-chip">Siap digunakan</span>
             </div>
 
             <a class="btn btn-join-primary" id="openAppBtn" href="fishflow://join" data-testid="open-fishflow-btn">
-              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
                 <polyline points="15 3 21 3 21 9"></polyline>
                 <line x1="10" y1="14" x2="21" y2="3"></line>
               </svg>
-              Buka di Aplikasi FishFlow (1 Klik Gabung)
+              Buka di Aplikasi FishFlow
             </a>
 
             <div class="join-secondary-row">
-              <button type="button" class="btn btn-dark-outline" id="copyCodeBtn" data-testid="copy-code-btn">Salin Kode</button>
-              <button type="button" class="btn btn-dark-outline" id="copyLinkBtn" data-testid="copy-link-btn">Salin Tautan Undangan</button>
+              <a class="btn btn-outline" href="/app/">Gabung lewat Browser</a>
+              <button type="button" class="btn btn-outline" id="copyCodeBtn" data-testid="copy-code-btn">Salin Kode</button>
+              <button type="button" class="btn btn-outline" id="copyLinkBtn" data-testid="copy-link-btn">Salin Link</button>
             </div>
             <p class="join-status" id="joinStatus" role="status" aria-live="polite"></p>
 
             <div class="join-direct-link">
-              <span>Atau tautan aplikasi langsung:</span>
+              <span>Alamat aplikasi langsung:</span>
               <code id="deepLinkPreview">fishflow://join/…</code>
             </div>
           </div>
 
           <div id="inviteEmptyBlock" hidden>
-            <div class="join-card-label" id="inviteEmptyLabel">Kode belum tercantum di alamat halaman ini</div>
-            <label class="join-muted" for="manualCodeInput">Ketik kode undangan dari Ketua Tim / Admin grup, atau minta mereka mengirim tautan undangan lengkap.</label>
+            <div class="join-card-label" id="inviteEmptyLabel">Masukkan Kode Undangan</div>
+            <label class="join-muted" for="manualCodeInput">Ketik kode 6 huruf/angka yang dibagikan oleh Admin atau Ketua Tim grupmu.</label>
             <div class="join-input-row">
               <input type="text" id="manualCodeInput" class="join-input" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Contoh: K7M2QX">
-              <button type="button" class="btn btn-primary" id="useManualCodeBtn">Gunakan Kode</button>
+              <button type="button" class="btn btn-primary" id="useManualCodeBtn">Lanjutkan</button>
             </div>
           </div>
 
@@ -122,43 +123,28 @@
 
           <ol class="join-steps">
             <li>
-              <strong>Klik tombol “Buka di Aplikasi FishFlow”.</strong>
-              Browser akan meminta izin membuka aplikasi <code>fishflow://</code>, lalu pilih <em>Buka / Allow</em>.
+              <strong>Pilih buka di aplikasi PC atau browser.</strong>
+              Di PC, kode otomatis terisi. Jika memakai versi web, salin kode lalu pilih <em>Gabung Grup</em>.
             </li>
             <li>
-              <strong>Aplikasi terbuka dengan kode sudah terisi.</strong>
-              FishFlow menampilkan pratinjau nama grup dan peran Anda (mis. <em>Anggota Tim</em> atau <em>Pengamat</em>). Belum masuk Google? Klik tombol Google di panel itu, dan kode tetap tersimpan otomatis setelah login.
+              <strong>Masuk dengan Google &amp; cek nama grup.</strong>
+              FishFlow akan menampilkan nama grup dan peranmu sebelum bergabung.
             </li>
             <li>
-              <strong>Tekan “Gabung”.</strong>
-              Papan grup langsung terbuka dan tersinkron real-time dengan anggota tim lainnya.
+              <strong>Klik “Gabung Grup”.</strong>
+              Papan tim langsung terbuka dan tersinkron secara real-time.
             </li>
           </ol>
         </div>
 
-        <div class="join-meta-grid">
-          <div class="join-meta-box">
-            <h2>Peran apa yang saya dapat?</h2>
-            <p>
-              Peran ditentukan oleh <strong>kode yang diberikan</strong> oleh Admin / Ketua Tim: <strong>Kode Anggota Tim</strong> mendaftarkan Anda sebagai <strong>Anggota Tim</strong>, sedangkan <strong>Kode Pengamat</strong> sebagai <strong>Pengamat</strong>. Admin dapat mengubah peran Anda kapan saja dari menu Kelola Grup.
-            </p>
-          </div>
-          <div class="join-meta-box">
-            <h2>Kode undangan tidak bisa dipalsukan</h2>
-            <p>
-              Pratinjau kode dan proses bergabung diverifikasi langsung oleh server resmi <code>api.realfish.biz.id</code>. Kode yang sudah diganti tidak akan berhasil dipakai, dan identitas anggota selalu diambil dari sesi Google yang terverifikasi.
-            </p>
-          </div>
-        </div>
-
         <div class="join-download-note">
           <div>
-            <strong>Belum memasang FishFlow di komputer ini?</strong>
-            <p>Unduh dan jalankan dulu aplikasinya minimal sekali agar Windows mengenali protokol <code>fishflow://</code>, lalu kembali ke halaman ini. <a href="/app/">Versi web</a> juga bisa dipakai langsung tanpa instal. Kode undangan ini otomatis terbawa ke aplikasi.</p>
+            <strong>Belum memasang aplikasi desktop?</strong>
+            <p>Kamu bisa langsung memakai <a href="/app/">FishFlow Web</a> tanpa instal, atau mengunduh aplikasi ringan untuk Windows &amp; Linux.</p>
           </div>
           <div class="join-dl-btns">
-            <a class="btn btn-ocean" href="https://github.com/dikkyzzz/fishflow/releases/download/v1.8.0/FishFlow_1.8.0_x64-setup.exe">Unduh Installer v1.8.0</a>
-            <a class="btn btn-dark-outline" href="https://github.com/dikkyzzz/fishflow/releases/latest" rel="noopener">Semua paket (Linux &amp; Windows)</a>
+            <a class="btn btn-primary btn-sm" href="https://github.com/dikkyzzz/fishflow/releases/download/v1.9.0/FishFlow_1.9.0_x64-setup.exe">Unduh Windows</a>
+            <a class="btn btn-outline btn-sm" href="https://github.com/dikkyzzz/fishflow/releases/latest" rel="noopener">Paket Linux</a>
           </div>
         </div>
       </div>
@@ -166,18 +152,18 @@
   </main>
 
   <footer class="site-footer">
-    <div class="wrap footer-bottom">
-      <span>FishFlow · Kanban untuk Windows, Linux &amp; Web</span>
+    <div class="wrap footer-bottom pt-0">
+      <span>© 2026 FishFlow · realfish.biz.id</span>
       <div class="footer-legal-links">
         <a href="/">Beranda</a>
-        <a href="/#izin">Aturan Izin</a>
+        <a href="/app/">FishFlow Web</a>
         <a href="/tos">Syarat &amp; Ketentuan</a>
         <a href="/policy">Kebijakan Privasi</a>
       </div>
     </div>
   </footer>
 
-  <script src="/script.js?v=6"></script>
-  <script src="/join.js?v=2"></script>
+  <script src="/script.js?v=7"></script>
+  <script src="/join.js?v=3"></script>
 </body>
 </html>

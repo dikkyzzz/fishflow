@@ -31,7 +31,6 @@ import { toast } from "sonner";
 import type { Task } from "@/types";
 import { columnLabelById, useI18n } from "@/i18n";
 import { initDeepLinkListener } from "@/desktop/deepLink";
-import { cn } from "@/lib/utils";
 import { WebWelcome } from "@/components/WebWelcome";
 import { WebNoGroupNotice } from "@/components/WebNoGroupNotice";
 import { isWebRuntime } from "@/db/client";
@@ -232,12 +231,6 @@ export function App() {
   // v1.5.0 web gates: the browser build is a cloud-collaboration client.
   const webRuntime = isWebRuntime();
   const showWebWelcome = webRuntime && webGroupHydrated && !webUser;
-  // While the dark web login hero is on screen, the app root adopts the dark
-  // palette so the pill header blends with it (the user's theme is untouched).
-  const [welcomeGateActive, setWelcomeGateActive] = useState(false);
-  // Only paint the shell dark while the hero is actually mounted, so a stale
-  // `true` can never flash the board dark after sign-in.
-  const shellDark = showWebWelcome && welcomeGateActive;
   const showWebNoGroup =
     webRuntime &&
     webGroupHydrated &&
@@ -248,15 +241,8 @@ export function App() {
 
   return (
     <TooltipProvider delayDuration={350}>
-      <div
-        className={cn(
-          "flex h-dvh w-full flex-col overflow-hidden bg-background text-foreground",
-          shellDark && "dark",
-        )}
-      >
+      <div className="flex h-dvh w-full flex-col overflow-hidden bg-background text-foreground">
         <TitleBar />
-        {/* Signature FishFlow accent strip: a single line in the logo ocean blue */}
-        <div className="brand-stripe h-[4px] w-full shrink-0" aria-hidden="true" />
 
         {/* Body: board + optional right collaboration panel */}
         <div className="relative flex min-h-0 flex-1 overflow-hidden">
@@ -291,9 +277,9 @@ export function App() {
             </div>
 
             {/* Board area */}
-            <main className={showWebWelcome ? "relative min-h-0 flex-1" : "relative min-h-0 flex-1 fishflow-motif-bg"}>
+            <main className="relative min-h-0 flex-1 fishflow-motif-bg">
               {showWebWelcome ? (
-                <WebWelcome onDarkActive={setWelcomeGateActive} />
+                <WebWelcome />
               ) : showWebNoGroup ? (
                 <WebNoGroupNotice />
               ) : !ready ? (

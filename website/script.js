@@ -2,7 +2,7 @@
 (function () {
   "use strict";
 
-  /* ---------- Theme toggle (both modes are fully styled in site.css) ---------- */
+  /* ---------- Theme toggle ---------- */
   var themeBtn = document.getElementById("themeToggle");
   var themeMeta = document.querySelector('meta[name="theme-color"]');
   function currentTheme() {
@@ -16,18 +16,10 @@
       themeBtn.setAttribute("title", label);
     }
     if (themeMeta) {
-      themeMeta.setAttribute("content", next === "dark" ? "#0c1a21" : "#f4f1e8");
+      themeMeta.setAttribute("content", next === "dark" ? "#0b1118" : "#ffffff");
     }
   }
   applyTheme(currentTheme());
-  var themeMedia = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
-  if (themeMedia && themeMedia.addEventListener) {
-    themeMedia.addEventListener("change", function (ev) {
-      try {
-        if (!localStorage.getItem("fishflow.site.theme")) applyTheme(ev.matches ? "dark" : "light");
-      } catch (e) {}
-    });
-  }
   if (themeBtn) {
     themeBtn.addEventListener("click", function () {
       var next = currentTheme() === "dark" ? "light" : "dark";
@@ -68,57 +60,55 @@
   if (boardRoot) {
     var sampleModes = {
       personal: {
-        statusText: "Papan Pribadi · tersimpan",
-        syncNote: "Papan Pribadi Cloud · login Google",
+        statusText: "Tersimpan di Cloud",
+        boardLabel: "Papan Pribadi",
         showFilter: false,
         columns: [
           {
             title: "Belum Dikerjakan",
             tasks: [
-              { id: "p1", title: "Rancang struktur bab laporan akhir", prio: "high", due: "Besok", comments: 1 },
-              { id: "p2", title: "Belanja bahan riset minggu depan", prio: "low", due: "5 Jan", comments: 0 }
+              { id: "p1", title: "Susun poin rapat evaluasi bulanan", prio: "high", due: "Besok", comments: 0 },
+              { id: "p2", title: "Rapikan arsip dokumen proyek", prio: "low", due: "Jumat", comments: 0 }
             ]
           },
           {
             title: "Sedang Dikerjakan",
             tasks: [
-              { id: "p3", title: "Rapikan catatan wawancara di aplikasi catatan", prio: "med", due: "Hari ini", urgent: true, comments: 2 },
-              { id: "p4", title: "Baca ulang referensi jurnal metode", prio: "med", due: "3 Jan", comments: 0 }
+              { id: "p3", title: "Revisi draf proposal klien", prio: "med", due: "Hari ini", urgent: true, comments: 1 }
             ]
           },
           {
             title: "Selesai",
             tasks: [
-              { id: "p5", title: "Susun daftar tujuan semester ini", prio: "med", due: "24 Des", comments: 0 }
+              { id: "p4", title: "Kirim rekap pengeluaran minggu ini", prio: "low", due: "Kemarin", doneProof: true, comments: 0 }
             ]
           }
         ]
       },
       cloud: {
-        statusText: "Live · Tersinkron",
-        syncNote: "WebSocket aktif",
+        statusText: "Tersinkron Live",
+        boardLabel: "Grup: Tim Produk",
         showFilter: true,
         meName: "Saya",
         columns: [
           {
             title: "Belum Dikerjakan",
             tasks: [
-              { id: "c1", title: "Tulis skenario uji onboarding pengguna baru", prio: "high", due: "Besok", urgent: true, pic: { name: "Raka", initials: "RK", cls: "a2" }, comments: 3 },
-              { id: "c2", title: "Siapkan mockup layar kosong aplikasi", prio: "low", due: "6 Jan", pic: null, comments: 1 },
-              { id: "c3", title: "Kumpulkan umpan balik dari 5 penguji internal", prio: "med", due: "8 Jan", pic: { name: "Saya", initials: "SY", cls: "" }, comments: 4 }
+              { id: "c1", title: "Siapkan materi presentasi mingguan", prio: "high", due: "Besok", urgent: true, pic: { name: "Raka", initials: "RK", cls: "a2" }, comments: 2 },
+              { id: "c2", title: "Perbarui panduan anggota baru", prio: "low", due: "Jumat", pic: { name: "Saya", initials: "SY", cls: "" }, comments: 1 }
             ]
           },
           {
             title: "Sedang Dikerjakan",
             tasks: [
-              { id: "c4", title: "Rapikan alur pendaftaran akun pengguna baru", prio: "high", due: "Hari ini", urgent: true, pic: { name: "Nadia", initials: "ND", cls: "a3" }, comments: 6 },
-              { id: "c5", title: "Optimalkan query daftar tugas ber-PIC", prio: "med", due: "30 Des", pic: { name: "Saya", initials: "SY", cls: "" }, comments: 2 }
+              { id: "c3", title: "Rapikan tampilan halaman depan", prio: "med", due: "Hari ini", urgent: true, pic: { name: "Nadia", initials: "ND", cls: "a3" }, comments: 4 },
+              { id: "c4", title: "Uji coba alur undangan grup", prio: "med", due: "Kamis", pic: { name: "Saya", initials: "SY", cls: "" }, comments: 2 }
             ]
           },
           {
             title: "Selesai",
             tasks: [
-              { id: "c6", title: "Rilis FishFlow v1.8.0 untuk Windows & Linux", prio: "high", due: "29 Des", pic: { name: "Saya", initials: "SY", cls: "" }, comments: 5 }
+              { id: "c5", title: "Rilis FishFlow untuk Windows & Linux", prio: "low", due: "Selesai", doneProof: true, pic: { name: "Saya", initials: "SY", cls: "" }, comments: 3 }
             ]
           }
         ]
@@ -150,12 +140,8 @@
       var mode = sampleModes[activeMode];
       boardRoot.textContent = "";
 
-      if (statusChip) {
-        statusChip.textContent = mode.statusText;
-      }
-      if (colTitle) {
-        colTitle.textContent = activeMode === "personal" ? "Papan Pribadi (cloud)" : "Grup: Peluncuran Produk";
-      }
+      if (statusChip) statusChip.textContent = mode.statusText;
+      if (colTitle) colTitle.textContent = mode.boardLabel;
       if (filterBtn) {
         filterBtn.hidden = !mode.showFilter;
         filterBtn.setAttribute("aria-pressed", onlyMine && mode.showFilter ? "true" : "false");
@@ -186,31 +172,33 @@
         if (!visibleTasks.length) {
           var empty = document.createElement("div");
           empty.className = "spec-empty";
-          empty.textContent = "Tidak ada tugas yang cocok dengan filter";
+          empty.textContent = "Tidak ada tugas di kolom ini";
           colEl.appendChild(empty);
         }
 
         visibleTasks.forEach(function (t) {
           var card = document.createElement("article");
-          card.className = "spec-card prio-" + t.prio;
+          card.className = "spec-card";
 
           var title = document.createElement("div");
           title.className = "spec-card-title";
           title.textContent = t.title;
           card.appendChild(title);
 
-          var prioLabels = { high: "Prioritas: Tinggi", med: "Prioritas: Sedang", low: "Prioritas: Rendah" };
-          var prioText = prioLabels[t.prio] || "Prioritas";
+          var prioLabels = { high: "Tinggi", med: "Sedang", low: "Rendah" };
           var meta = document.createElement("div");
           meta.className = "spec-card-meta";
           var prioEl = document.createElement("span");
-          prioEl.className = "spec-prio prio-" + t.prio;
-          prioEl.textContent = prioText;
+          prioEl.className = "spec-prio prio-" + (t.doneProof ? "low" : t.prio);
+          prioEl.textContent = t.doneProof ? "✓ Bukti terlampir" : (prioLabels[t.prio] || "Sedang");
           meta.appendChild(prioEl);
-          var due = document.createElement("span");
-          due.className = "spec-due" + (t.urgent ? " urgent" : "");
-          due.textContent = t.due;
-          meta.appendChild(due);
+
+          if (!t.doneProof && t.due) {
+            var due = document.createElement("span");
+            due.className = "spec-due" + (t.urgent ? " urgent" : "");
+            due.textContent = t.due;
+            meta.appendChild(due);
+          }
           card.appendChild(meta);
 
           if (activeMode === "cloud" || t.comments > 0) {
@@ -221,17 +209,16 @@
               var pic = document.createElement("span");
               pic.className = "spec-pic";
               var dot = document.createElement("span");
-              dot.className = "avatar-dot" + (t.pic ? " " + t.pic.cls : " none");
+              dot.className = "avatar-dot" + (t.pic ? (t.pic.cls ? " " + t.pic.cls : "") : " none");
               dot.textContent = t.pic ? t.pic.initials : "+";
               dot.setAttribute("aria-hidden", "true");
               var pName = document.createElement("span");
-              pName.textContent = t.pic ? t.pic.name : "Belum ada PIC";
+              pName.textContent = t.pic ? t.pic.name : "Tanpa PIC";
               pic.appendChild(dot);
               pic.appendChild(pName);
               foot.appendChild(pic);
             } else {
-              var spacer = document.createElement("span");
-              foot.appendChild(spacer);
+              foot.appendChild(document.createElement("span"));
             }
 
             if (t.comments > 0) {
@@ -261,6 +248,7 @@
       if (focus) tab.focus();
       renderSpecBoard();
     }
+
     tabs.forEach(function (tab, idx) {
       tab.setAttribute("tabindex", tab.getAttribute("aria-selected") === "true" ? "0" : "-1");
       tab.addEventListener("click", function () {
@@ -288,51 +276,6 @@
     renderSpecBoard();
   }
 
-  /* ---------- Permission table controls ---------- */
-  var permTable = document.getElementById("permissionTable");
-  if (permTable) {
-    var chips = Array.prototype.slice.call(document.querySelectorAll(".perm-chip"));
-    var legendBtns = Array.prototype.slice.call(document.querySelectorAll(".role-legend button"));
-    var countLabel = document.getElementById("permVisibleCount");
-    var capRows = Array.prototype.slice.call(permTable.querySelectorAll("tbody tr[data-cat]"));
-    var groupRows = Array.prototype.slice.call(permTable.querySelectorAll("tbody tr.perm-group-row"));
-
-    function applyCategory(cat) {
-      var visible = 0;
-      capRows.forEach(function (row) {
-        var match = cat === "all" || row.getAttribute("data-cat") === cat;
-        row.hidden = !match;
-        if (match) visible += 1;
-      });
-      groupRows.forEach(function (row) {
-        row.hidden = cat !== "all";
-      });
-      if (countLabel) {
-        countLabel.textContent = "Menampilkan " + visible + " dari " + capRows.length + " aturan";
-      }
-      chips.forEach(function (c) {
-        c.setAttribute("aria-pressed", c.getAttribute("data-cat") === cat ? "true" : "false");
-      });
-    }
-
-    chips.forEach(function (chip) {
-      chip.addEventListener("click", function () {
-        applyCategory(chip.getAttribute("data-cat") || "all");
-      });
-    });
-
-    legendBtns.forEach(function (btn) {
-      btn.addEventListener("click", function () {
-        var col = btn.getAttribute("data-col") || "";
-        var next = permTable.getAttribute("data-perm-col") === col ? "" : col;
-        permTable.setAttribute("data-perm-col", next);
-        legendBtns.forEach(function (b) {
-          b.setAttribute("aria-pressed", b.getAttribute("data-col") === next ? "true" : "false");
-        });
-      });
-    });
-  }
-
   /* ---------- Legal table of contents scrollspy ---------- */
   var tocLinks = Array.prototype.slice.call(document.querySelectorAll(".toc-list a[href^='#']"));
   if (tocLinks.length && "IntersectionObserver" in window) {
@@ -358,9 +301,6 @@
       });
     };
 
-    /* The section whose top has most recently passed the sticky header wins,
-       so the current item is correct even when a section is shorter than the old
-       observer band. A click/jump pins the clicked item until the user scrolls. */
     var pinnedId = "";
     var updateActive = function () {
       if (pinnedId && linkById[pinnedId]) {
@@ -372,7 +312,6 @@
       sections.forEach(function (s) {
         if (s.getBoundingClientRect().top <= offset) current = s;
       });
-      /* At the very bottom of the page, mark the last section even if it is short. */
       if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4) {
         current = sections[sections.length - 1];
       }
@@ -386,18 +325,7 @@
       });
     });
     ["wheel", "touchmove"].forEach(function (evt) {
-      window.addEventListener(
-        evt,
-        function () {
-          pinnedId = "";
-        },
-        { passive: true }
-      );
-    });
-    window.addEventListener("keydown", function (ev) {
-      if (ev.key === "PageDown" || ev.key === "PageUp" || ev.key === "ArrowDown" || ev.key === "ArrowUp" || ev.key === "Home" || ev.key === "End" || ev.key === " ") {
-        pinnedId = "";
-      }
+      window.addEventListener(evt, function () { pinnedId = ""; }, { passive: true });
     });
 
     var ticking = false;

@@ -135,14 +135,14 @@ export function TaskCardVisual({
       transition={{ duration: 0.12, ease: "easeOut" }}
       onClick={isPlaceholder ? undefined : onOpenDetails}
       className={cn(
-        "group relative overflow-hidden rounded-md border text-left transition-colors duration-150 select-none",
+        "group relative overflow-hidden rounded-lg border text-left transition-colors duration-150 select-none",
         isOverlay
           ? "rotate-[1.5deg] cursor-grabbing border-[#0284c7]/50 bg-card shadow-xl ring-1 ring-[#0284c7]/20"
           : isPlaceholder
-            ? "border-dashed border-zinc-400/70 bg-zinc-200/40 dark:border-zinc-600 dark:bg-zinc-800/35"
+            ? "border-dashed border-border bg-muted/60"
             : perms.canDrag
-              ? "card-lift card-motif border-[#d4d4d8] bg-card shadow-none hover:border-zinc-400 dark:border-zinc-700 dark:hover:border-zinc-500 cursor-grab active:cursor-grabbing"
-              : "card-lift card-motif border-[#d4d4d8] bg-card shadow-none hover:border-zinc-400 dark:border-zinc-700 cursor-pointer",
+              ? "card-lift border-border bg-card cursor-grab active:cursor-grabbing"
+              : "card-lift border-border bg-card cursor-pointer",
         dense ? "px-2 pb-1.5 pt-2" : compact ? "px-2.5 pb-2 pt-2.5" : "px-3 pb-2.5 pt-3",
       )}
       data-priority={task.priority}

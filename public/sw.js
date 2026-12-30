@@ -4,7 +4,7 @@
  * - Hashed build assets (dist/assets/*): cache-first (immutable content).
  * - Everything else (API, WS, proof files): network only — never cached.
  */
-const CACHE_NAME = "fishflow-web-v1.5.0";
+const CACHE_NAME = "fishflow-web-v1.9.0";
 const APP_SHELL = ["./", "./index.html", "./manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {
