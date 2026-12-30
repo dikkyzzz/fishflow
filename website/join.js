@@ -1,4 +1,4 @@
-/* FishFlow /join — client-side invite link helper (CSP-safe: external script only). */
+/* FishFlow /join: client-side invite link helper (CSP-safe: external script only). */
 (function () {
   "use strict";
 
@@ -9,6 +9,7 @@
   var copyCodeBtn = document.getElementById("copyCodeBtn");
   var copyLinkBtn = document.getElementById("copyLinkBtn");
   var statusEl = document.getElementById("joinStatus");
+  var emptyLabel = document.getElementById("inviteEmptyLabel");
   var deepPreview = document.getElementById("deepLinkPreview");
   var manualInput = document.getElementById("manualCodeInput");
   var useManualBtn = document.getElementById("useManualCodeBtn");
@@ -26,8 +27,19 @@
     return window.location.origin + "/join?code=" + encodeURIComponent(code);
   }
 
-  function setStatus(msg) {
-    if (statusEl) statusEl.textContent = msg || "";
+  function setStatus(msg, isError) {
+    if (!statusEl) return;
+    statusEl.textContent = msg || "";
+    statusEl.classList.toggle("is-error", Boolean(isError));
+  }
+
+  function syncEmptyLabel() {
+    if (!emptyLabel) return;
+    var raw = manualInput ? manualInput.value : "";
+    var typed = sanitize(raw).length > 0;
+    emptyLabel.textContent = typed
+      ? "Kode terlalu pendek. Kode undangan terdiri dari 4 sampai 12 huruf atau angka."
+      : "Kode belum tercantum di alamat halaman ini";
   }
 
   function applyCode(raw) {
@@ -36,6 +48,12 @@
       currentCode = "";
       if (readyBlock) readyBlock.hidden = true;
       if (emptyBlock) emptyBlock.hidden = false;
+      syncEmptyLabel();
+      if (manualInput && sanitize(raw).length > 0) {
+        setStatus("Kode terlalu pendek atau kosong. Periksa lagi kode undangan Anda.", true);
+      } else {
+        setStatus("");
+      }
       return false;
     }
     currentCode = clean;
@@ -68,8 +86,7 @@
       var ta = document.createElement("textarea");
       ta.value = text;
       ta.setAttribute("readonly", "");
-      ta.style.position = "fixed";
-      ta.style.opacity = "0";
+      ta.className = "clip-helper";
       document.body.appendChild(ta);
       ta.select();
       var ok = false;
@@ -79,7 +96,7 @@
         ok = false;
       }
       document.body.removeChild(ta);
-      setStatus(ok ? okMessage : "Gagal menyalin otomatis — silakan salin manual: " + text);
+      setStatus(ok ? okMessage : "Gagal menyalin otomatis, silakan salin manual: " + text, !ok);
     }
 
     if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -118,9 +135,12 @@
           window.history.replaceState(null, "", "/join?code=" + encodeURIComponent(currentCode));
         } catch (e) {}
       } else {
-        setStatus("");
+        syncEmptyLabel();
         manualInput.focus();
       }
+    });
+    manualInput.addEventListener("input", function () {
+      if (readyBlock && readyBlock.hidden) syncEmptyLabel();
     });
     manualInput.addEventListener("keydown", function (ev) {
       if (ev.key === "Enter") {

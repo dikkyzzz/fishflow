@@ -1,20 +1,33 @@
-/* FishFlow website — progressive vanilla JS (no trackers, no external requests). */
+/* FishFlow website: progressive vanilla JS (no trackers, no external requests). */
 (function () {
   "use strict";
 
-  /* ---------- Theme toggle ---------- */
+  /* ---------- Theme toggle (both modes are fully styled in site.css) ---------- */
   var themeBtn = document.getElementById("themeToggle");
+  var themeMeta = document.querySelector('meta[name="theme-color"]');
   function currentTheme() {
     return document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
   }
   function applyTheme(next) {
     document.documentElement.setAttribute("data-theme", next);
     if (themeBtn) {
-      themeBtn.setAttribute("aria-label", next === "dark" ? "Gunakan tema terang" : "Gunakan tema gelap");
-      themeBtn.setAttribute("title", next === "dark" ? "Tema terang" : "Tema gelap");
+      var label = next === "dark" ? "Gunakan tema terang" : "Gunakan tema gelap";
+      themeBtn.setAttribute("aria-label", label);
+      themeBtn.setAttribute("title", label);
+    }
+    if (themeMeta) {
+      themeMeta.setAttribute("content", next === "dark" ? "#0c1a21" : "#f4f1e8");
     }
   }
   applyTheme(currentTheme());
+  var themeMedia = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+  if (themeMedia && themeMedia.addEventListener) {
+    themeMedia.addEventListener("change", function (ev) {
+      try {
+        if (!localStorage.getItem("fishflow.site.theme")) applyTheme(ev.matches ? "dark" : "light");
+      } catch (e) {}
+    });
+  }
   if (themeBtn) {
     themeBtn.addEventListener("click", function () {
       var next = currentTheme() === "dark" ? "light" : "dark";
@@ -28,15 +41,24 @@
   /* ---------- Mobile navigation ---------- */
   var menuBtn = document.getElementById("menuToggle");
   var navLinks = document.getElementById("navLinks");
+  function setMenu(open) {
+    if (!menuBtn || !navLinks) return;
+    navLinks.classList.toggle("is-open", open);
+    menuBtn.setAttribute("aria-expanded", open ? "true" : "false");
+    menuBtn.setAttribute("aria-label", open ? "Tutup menu navigasi" : "Buka menu navigasi");
+  }
   if (menuBtn && navLinks) {
     menuBtn.addEventListener("click", function () {
-      var open = navLinks.classList.toggle("is-open");
-      menuBtn.setAttribute("aria-expanded", open ? "true" : "false");
+      setMenu(!navLinks.classList.contains("is-open"));
     });
     navLinks.addEventListener("click", function (ev) {
-      if (ev.target && ev.target.tagName === "A") {
-        navLinks.classList.remove("is-open");
-        menuBtn.setAttribute("aria-expanded", "false");
+      if (ev.target && ev.target.tagName === "A") setMenu(false);
+    });
+    document.addEventListener("keydown", function (ev) {
+      if (ev.key === "Escape" && navLinks.classList.contains("is-open")) {
+        var inside = navLinks.contains(document.activeElement) || document.activeElement === menuBtn;
+        setMenu(false);
+        if (inside) menuBtn.focus();
       }
     });
   }
@@ -46,7 +68,7 @@
   if (boardRoot) {
     var sampleModes = {
       personal: {
-        statusText: "Live · Tersinkron",
+        statusText: "Papan Pribadi · tersimpan",
         syncNote: "Papan Pribadi Cloud · login Google",
         showFilter: false,
         columns: [
@@ -132,7 +154,7 @@
         statusChip.textContent = mode.statusText;
       }
       if (colTitle) {
-        colTitle.textContent = activeMode === "personal" ? "Papan Pribadi — cloud" : "Grup: Peluncuran Produk";
+        colTitle.textContent = activeMode === "personal" ? "Papan Pribadi (cloud)" : "Grup: Peluncuran Produk";
       }
       if (filterBtn) {
         filterBtn.hidden = !mode.showFilter;
@@ -229,14 +251,30 @@
       });
     }
 
-    tabs.forEach(function (tab) {
+    function selectTab(tab, focus) {
+      activeMode = tab.getAttribute("data-mode") || "cloud";
+      onlyMine = false;
+      tabs.forEach(function (t) {
+        t.setAttribute("aria-selected", t === tab ? "true" : "false");
+        t.setAttribute("tabindex", t === tab ? "0" : "-1");
+      });
+      if (focus) tab.focus();
+      renderSpecBoard();
+    }
+    tabs.forEach(function (tab, idx) {
+      tab.setAttribute("tabindex", tab.getAttribute("aria-selected") === "true" ? "0" : "-1");
       tab.addEventListener("click", function () {
-        activeMode = tab.getAttribute("data-mode") || "cloud";
-        onlyMine = false;
-        tabs.forEach(function (t) {
-          t.setAttribute("aria-selected", t === tab ? "true" : "false");
-        });
-        renderSpecBoard();
+        selectTab(tab, false);
+      });
+      tab.addEventListener("keydown", function (ev) {
+        if (ev.key !== "ArrowLeft" && ev.key !== "ArrowRight" && ev.key !== "Home" && ev.key !== "End") return;
+        ev.preventDefault();
+        var nextIdx = idx;
+        if (ev.key === "ArrowLeft") nextIdx = (idx - 1 + tabs.length) % tabs.length;
+        if (ev.key === "ArrowRight") nextIdx = (idx + 1) % tabs.length;
+        if (ev.key === "Home") nextIdx = 0;
+        if (ev.key === "End") nextIdx = tabs.length - 1;
+        selectTab(tabs[nextIdx], true);
       });
     });
 
@@ -320,18 +358,63 @@
       });
     };
 
-    var observer = new IntersectionObserver(
-      function (entries) {
-        entries.forEach(function (entry) {
-          if (entry.isIntersecting) {
-            setActive(entry.target.id);
-          }
+    /* The section whose top has most recently passed the sticky header wins,
+       so the current item is correct even when a section is shorter than the old
+       observer band. A click/jump pins the clicked item until the user scrolls. */
+    var pinnedId = "";
+    var updateActive = function () {
+      if (pinnedId && linkById[pinnedId]) {
+        setActive(pinnedId);
+        return;
+      }
+      var offset = 120;
+      var current = sections[0];
+      sections.forEach(function (s) {
+        if (s.getBoundingClientRect().top <= offset) current = s;
+      });
+      /* At the very bottom of the page, mark the last section even if it is short. */
+      if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4) {
+        current = sections[sections.length - 1];
+      }
+      if (current) setActive(current.id);
+    };
+
+    tocLinks.forEach(function (link) {
+      link.addEventListener("click", function () {
+        pinnedId = link.getAttribute("href").slice(1);
+        setActive(pinnedId);
+      });
+    });
+    ["wheel", "touchmove"].forEach(function (evt) {
+      window.addEventListener(
+        evt,
+        function () {
+          pinnedId = "";
+        },
+        { passive: true }
+      );
+    });
+    window.addEventListener("keydown", function (ev) {
+      if (ev.key === "PageDown" || ev.key === "PageUp" || ev.key === "ArrowDown" || ev.key === "ArrowUp" || ev.key === "Home" || ev.key === "End" || ev.key === " ") {
+        pinnedId = "";
+      }
+    });
+
+    var ticking = false;
+    window.addEventListener(
+      "scroll",
+      function () {
+        if (ticking) return;
+        ticking = true;
+        window.requestAnimationFrame(function () {
+          ticking = false;
+          updateActive();
         });
       },
-      { rootMargin: "-15% 0px -70% 0px", threshold: 0 }
+      { passive: true }
     );
-    sections.forEach(function (s) {
-      observer.observe(s);
-    });
+    window.addEventListener("resize", updateActive);
+    window.addEventListener("hashchange", updateActive);
+    updateActive();
   }
 })();

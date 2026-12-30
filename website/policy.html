@@ -3,16 +3,15 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Kebijakan Privasi — FishFlow</title>
+  <title>Kebijakan Privasi | FishFlow</title>
   <meta name="description" content="Kebijakan Privasi FishFlow: bagaimana data akun Google, tugas Papan Pribadi lokal, Grup Cloud, komentar, chat, dan log aktivitas disimpan dan dilindungi.">
-  <meta name="theme-color" content="#f4f2ec">
+  <meta name="theme-color" content="#f4f1e8">
   <link rel="canonical" href="https://realfish.biz.id/policy">
   <link rel="icon" href="/assets/favicon.ico" sizes="any">
   <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
   <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
   <link rel="preload" href="/assets/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/styles.css?v=5">
-  <link rel="stylesheet" href="/antislop.css?v=1">
+  <link rel="stylesheet" href="/site.css?v=1">
   <script src="/theme-init.js"></script>
 </head>
 <body>
@@ -20,7 +19,7 @@
 
   <header class="site-header">
     <div class="wrap nav-row">
-      <a class="brand" href="/" aria-label="FishFlow — Beranda">
+      <a class="brand" href="/" aria-label="FishFlow: Beranda">
         <img src="/assets/logo.svg" width="34" height="34" alt="">
         <span class="brand-text">
           <span class="brand-name">FishFlow</span>
@@ -67,7 +66,7 @@
     </div>
   </header>
 
-  <main id="main">
+  <main id="main" tabindex="-1">
     <section class="legal-hero">
       <div class="wrap legal-hero-inner">
         <div class="legal-title-block">
@@ -218,7 +217,7 @@
             </li>
             <li><strong>Penyimpanan WebView lokal (<code>localStorage</code>)</strong> di profil aplikasi Windows Anda, untuk hal-hal kecil seperti: penanda bahwa panduan interaktif sudah selesai (<code>taskflow.tour.completed.v1.&lt;userId&gt;</code>), nama lokal penulis aktivitas (<code>taskflow.lastUserName</code>), cache pengaturan (<code>taskflow.settings.cache.v1</code>), dan tanda tenggat yang sudah dinotifikasi.</li>
             <li><strong>Cache jendela &amp; data WebView2 Windows</strong> yang dikelola otomatis oleh runtime WebView2 pada sistem operasi. Pada paket Linux, data lokal tersimpan di direktori data aplikasi (WebKitGTK) dengan skema yang sama.</li>
-            <li><strong>Versi web/PWA (<code>realfish.biz.id/app/</code>):</strong> tidak memakai database lokal sama sekali. Browser hanya menyimpan token sesi login, preferensi server (<code>fishflow.web.cloud_auth_session_v1</code>, <code>fishflow.web.cloud_server_prefs_v1</code>), tema/bahasa, penanda panduan interaktif, dan cache service worker untuk aset aplikasi — semuanya di <code>localStorage</code>/<code>sessionStorage</code>/Cache Storage milik browser Anda dan dapat dihapus dengan keluar (Sign out) atau membersihkan data situs.</li>
+            <li><strong>Versi web/PWA (<code>realfish.biz.id/app/</code>):</strong> tidak memakai database lokal sama sekali. Browser hanya menyimpan token sesi login, preferensi server (<code>fishflow.web.cloud_auth_session_v1</code>, <code>fishflow.web.cloud_server_prefs_v1</code>), tema/bahasa, penanda panduan interaktif, dan cache service worker untuk aset aplikasi, semuanya di <code>localStorage</code>/<code>sessionStorage</code>/Cache Storage milik browser Anda dan dapat dihapus dengan keluar (Sign out) atau membersihkan data situs.</li>
           </ul>
           <p>
             Jika Anda mengaktifkan <em>Launch on Startup</em>, aplikasi mendaftarkan entri autostart di Windows untuk akun pengguna Windows Anda. Jika Anda mengaktifkan notifikasi tenggat, Windows menampilkan pemberitahuan lokal dari aplikasi.
@@ -229,9 +228,9 @@
           <h2><span class="h-num">04</span>Siapa yang Bisa Melihat Data Anda</h2>
           <p>Visibilitas data dibedakan secara ketat antara publik, anggota grup, dan pengelola server:</p>
           <ul>
-            <li><strong>Tidak ada papan publik.</strong> Halaman website <code>realfish.biz.id</code> bersifat statis dan tidak menampilkan daftar pengguna, daftar grup, papan tugas, maupun isi chat siapa pun. Endpoint papan, log, chat, dan info grup di server memerlukan token sesi yang valid serta status keanggotaan aktif — baik dari aplikasi desktop maupun versi web.</li>
+            <li><strong>Tidak ada papan publik.</strong> Halaman website <code>realfish.biz.id</code> bersifat statis dan tidak menampilkan daftar pengguna, daftar grup, papan tugas, maupun isi chat siapa pun. Endpoint papan, log, chat, dan info grup di server memerlukan token sesi yang valid serta status keanggotaan aktif, baik dari aplikasi desktop maupun versi web.</li>
             <li><strong>Semua anggota satu grup dapat melihat data profil rekan satu grup.</strong> Daftar anggota grup yang dikirim server memuat <strong>nama, alamat email, URL foto profil, peran, waktu bergabung, dan status sedang online</strong> (<code>online</code>). Dengan kata lain, jika Anda bergabung ke sebuah grup, alamat email Google Anda dapat dilihat oleh sesama anggota grup tersebut (termasuk Anggota Tim dan Pengamat).</li>
-            <li><strong>Isi papan, komentar, chat, dan log terlihat oleh semua anggota grup</strong> yang masih terdaftar di grup tersebut — termasuk Pengamat. Jika Anda menulis sesuatu di papan grup atau chat, semua orang di grup itu bisa membacanya dan menyalinnya.</li>
+            <li><strong>Isi papan, komentar, chat, dan log terlihat oleh semua anggota grup</strong> yang masih terdaftar di grup tersebut, termasuk Pengamat. Jika Anda menulis sesuatu di papan grup atau chat, semua orang di grup itu bisa membacanya dan menyalinnya.</li>
             <li><strong>Kode undangan dibatasi berdasarkan peran.</strong> Kode Anggota Tim (<code>code</code>) dan Kode Pengamat (<code>viewerCode</code>) hanya disertakan server dalam respons untuk Admin dan Ketua Tim. Untuk Anggota Tim dan Pengamat, server mengirim nilai <code>null</code> dan siaran perubahan grup (<code>group-updated</code>) tidak pernah mengandung kode undangan.</li>
             <li><strong>Server tidak membagikan data lintas grup.</strong> Menjadi anggota Grup A tidak memberi Anda akses ke Grup B. Permintaan ke papan grup yang bukan tempat Anda menjadi anggota akan ditolak (HTTP 403).</li>
             <li><strong>Pengelola infrastruktur / pemilik proyek</strong> memiliki akses administratif ke server VPS tempat file database SQLite server disimpan, serta ke panel Cloudflare untuk pengelolaan domain dan tunnel. Akses ini hanya digunakan untuk pemeliharaan, keamanan, pencadangan, dan penanganan permintaan privasi yang sah.</li>
@@ -258,7 +257,7 @@
             <strong>Situs web statis <code>realfish.biz.id</code>:</strong> halaman beranda, Syarat &amp; Ketentuan, dan Kebijakan Privasi disajikan sebagai berkas HTML, CSS, SVG, font, dan JavaScript statis. Situs ini <strong>tidak memasang cookie</strong>, tidak menggunakan Google Analytics atau pixel iklan, dan memuat font Inter dari domain yang sama (tidak memanggil Google Fonts). Satu-satunya item penyimpanan peramban yang mungkin dibuat adalah preferensi tema terang/gelap (<code>localStorage</code> dengan kunci <code>fishflow.site.theme</code>) yang tetap berada di perangkat Anda.
           </p>
           <p>
-            Pengaman tambahan di peramban Anda: situs mengirim header <strong>Content Security Policy</strong> yang hanya mengizinkan skrip dari domain kita sendiri. Jika lapisan jaringan/CDN di depan kami menyisipkan skrip analitik otomatis (seperti beacon pengukuran trafik bawaan Cloudflare) ke dalam HTML, skrip tersebut <strong>otomatis diblokir oleh CSP dan tidak dijalankan sama sekali</strong> — karena itu pesan pemblokiran CSP mungkin muncul di konsol pengembang peramban Anda, dan ini memang disengaja.
+            Pengaman tambahan di peramban Anda: situs mengirim header <strong>Content Security Policy</strong> yang hanya mengizinkan skrip dari domain kita sendiri. Jika lapisan jaringan/CDN di depan kami menyisipkan skrip analitik otomatis (seperti beacon pengukuran trafik bawaan Cloudflare) ke dalam HTML, skrip tersebut <strong>otomatis diblokir oleh CSP dan tidak dijalankan sama sekali</strong>; karena itu pesan pemblokiran CSP mungkin muncul di konsol pengembang peramban Anda, dan ini memang disengaja.
           </p>
           <p>
             Saat Anda mengeklik tautan menuju GitHub (unduhan atau repositori), Anda akan meninggalkan domain kami dan berinteraksi dengan GitHub yang memiliki kebijakan privasinya sendiri.
@@ -287,13 +286,13 @@
           <ul>
             <li><strong>Enkripsi saat transit (TLS):</strong> komunikasi antara aplikasi desktop dan server resmi berjalan melalui <code>https://</code> dan <code>wss://</code> (TLS) di belakang Cloudflare Tunnel.</li>
             <li><strong>OAuth PKCE S256 &amp; verifikasi token RS256:</strong> alur login desktop menggunakan PKCE dan parameter <code>state</code> anti-CSRF. Server memverifikasi tanda tangan digital <code>id_token</code> Google memakai kunci publik JWKS milik Google dan memeriksa <code>iss</code>, <code>aud</code>, <code>exp</code>, serta status <code>email_verified</code>.</li>
-            <li><strong>Penyimpanan hash token sesi:</strong> token sesi asli tidak disimpan di server dalam bentuk mentah — hanya hash SHA-256-nya, sehingga akses baca ke file database tidak langsung membocorkan token sesi aktif pengguna.</li>
+            <li><strong>Penyimpanan hash token sesi:</strong> token sesi asli tidak disimpan di server dalam bentuk mentah, hanya hash SHA-256-nya, sehingga akses baca ke file database tidak langsung membocorkan token sesi aktif pengguna.</li>
             <li><strong>Otorisasi berbasis peran di server:</strong> seluruh operasi papan melalui HTTP maupun WebSocket melewati fungsi pemeriksaan izin terpusat. Server menolak payload komentar atau aktivitas yang mencoba memalsukan nama/ID pengguna lain, serta menolak klien mengubah bidang tugas yang tidak diizinkan.</li>
             <li><strong>Rate limiting &amp; header keamanan HTTP:</strong> endpoint sensitif memiliki batas jumlah permintaan, dan server mengirim header keamanan standar (termasuk <code>X-Content-Type-Options: nosniff</code> dan kebijakan cache ketat untuk respons API).</li>
-            <li><strong>Bind lokal untuk API server:</strong> port aplikasi server (<code>8787</code>) terikat pada antarmuka loopback lokal VPS (<code>127.0.0.1</code>) dan tidak diekspos langsung ke port publik internet — satu-satunya pintu masuk publik adalah melalui Cloudflare Tunnel.</li>
+            <li><strong>Bind lokal untuk API server:</strong> port aplikasi server (<code>8787</code>) terikat pada antarmuka loopback lokal VPS (<code>127.0.0.1</code>) dan tidak diekspos langsung ke port publik internet; satu-satunya pintu masuk publik adalah melalui Cloudflare Tunnel.</li>
           </ul>
           <p>
-            <strong>Pernyataan yang jujur soal batas keamanan:</strong> database SQLite di server VPS dan berkas cadangannya (<em>backup</em>) <strong>belum dienkripsi saat disimpan di disk (at-rest)</strong> oleh lapisan aplikasi — perlindungannya mengandalkan kontrol akses akun/sistem operasi VPS yang ketat, port lokal, serta penyamaran token. Oleh karena itu, kami menyarankan agar Anda <strong>tidak menuliskan rahasia bersifat kunci privat, kata sandi, atau data keuangan sangat sensitif</strong> ke dalam tugas, komentar, atau chat.
+            <strong>Pernyataan yang jujur soal batas keamanan:</strong> database SQLite di server VPS dan berkas cadangannya (<em>backup</em>) <strong>belum dienkripsi saat disimpan di disk (at-rest)</strong> oleh lapisan aplikasi. Perlindungannya mengandalkan kontrol akses akun/sistem operasi VPS yang ketat, port lokal, serta penyamaran token. Oleh karena itu, kami menyarankan agar Anda <strong>tidak menuliskan rahasia bersifat kunci privat, kata sandi, atau data keuangan sangat sensitif</strong> ke dalam tugas, komentar, atau chat.
           </p>
         </section>
 
@@ -376,7 +375,7 @@
           <p>
             <strong>Email privasi:</strong> <a href="mailto:privacy@realfish.biz.id">privacy@realfish.biz.id</a><br>
             <strong>Email legal:</strong> <a href="mailto:legal@realfish.biz.id">legal@realfish.biz.id</a><br>
-            <strong>Repositori:</strong> <a href="https://github.com/dikkyzzz/fishflow" rel="noopener">github.com/dikkyzzz/fishflow</a> (untuk isu teknis umum — mohon jangan menempelkan data pribadi atau secret pada isu publik).
+            <strong>Repositori:</strong> <a href="https://github.com/dikkyzzz/fishflow" rel="noopener">github.com/dikkyzzz/fishflow</a> (untuk isu teknis umum; mohon jangan menempelkan data pribadi atau secret pada isu publik).
           </p>
           <p class="legal-foot-note">
             Lihat juga <a href="/tos">Syarat &amp; Ketentuan FishFlow</a> dan <a href="/#izin">Tabel Aturan Izin</a> untuk memahami siapa yang dapat mengakses dan mengubah data di dalam sebuah grup.

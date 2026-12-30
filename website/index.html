@@ -3,19 +3,18 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>FishFlow — Papan Kanban Desktop untuk Windows &amp; Linux</title>
+  <title>FishFlow | Papan Kanban Desktop untuk Windows &amp; Linux</title>
   <meta name="description" content="FishFlow adalah aplikasi Kanban untuk Windows, Linux, web, dan HP. Papan pribadi tersinkron di cloud lewat login Google, atau kolaborasi lewat Grup Cloud dengan 4 peran, PIC, komentar progres, bukti penyelesaian wajib, dan chat real-time.">
-  <meta name="theme-color" content="#f4f2ec">
+  <meta name="theme-color" content="#f4f1e8">
   <link rel="canonical" href="https://realfish.biz.id/">
   <link rel="icon" href="/assets/favicon.ico" sizes="any">
   <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
   <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
   <link rel="preload" href="/assets/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/styles.css?v=5">
-  <link rel="stylesheet" href="/antislop.css?v=1">
+  <link rel="stylesheet" href="/site.css?v=1">
   <meta property="og:type" content="website">
   <meta property="og:locale" content="id_ID">
-  <meta property="og:title" content="FishFlow — Papan Kanban Desktop untuk Windows &amp; Linux">
+  <meta property="og:title" content="FishFlow | Papan Kanban Desktop untuk Windows &amp; Linux">
   <meta property="og:description" content="Papan pribadi tersinkron di cloud lewat login Google, plus papan tim lewat Grup Cloud. Gratis untuk Windows 10 &amp; 11, Linux, web, dan HP.">
   <meta property="og:url" content="https://realfish.biz.id/">
   <meta property="og:image" content="https://realfish.biz.id/assets/icon-512.png">
@@ -49,7 +48,7 @@
     <div class="wrap">
       <div>
         <span class="tag-v">v1.8.0</span>
-        Balas &amp; @mention chat, mobile web lebih rapi, login web lebih tangguh — kini juga untuk Linux (.deb, .AppImage, .rpm).
+        Balas &amp; @mention chat, mobile web lebih rapi, login web lebih tangguh, kini juga untuk Linux (.deb, .AppImage, .rpm).
         <a href="https://github.com/dikkyzzz/fishflow/releases/tag/v1.8.0" rel="noopener">Catatan rilis</a>
       </div>
       <div class="bar-meta">Windows &amp; Linux · x64 · Gratis</div>
@@ -58,7 +57,7 @@
 
   <header class="site-header">
     <div class="wrap nav-row">
-      <a class="brand" href="/" aria-label="FishFlow — Beranda">
+      <a class="brand" href="/" aria-label="FishFlow: Beranda">
         <img src="/assets/logo.svg" width="34" height="34" alt="">
         <span class="brand-text">
           <span class="brand-name">FishFlow</span>
@@ -171,9 +170,9 @@
               <div class="specimen-title">
                 <img src="/assets/logo.svg" alt="">
                 <span>FishFlow</span>
-                <span class="spec-demo-note">— Contoh tampilan</span>
+                <span class="spec-demo-note">(contoh tampilan)</span>
               </div>
-              <div class="win-caption">560×420 – layar penuh</div>
+              <div class="win-caption">Contoh tampilan 560×420</div>
             </div>
             <div class="specimen-toolbar">
               <div class="mode-tabs" role="tablist" aria-label="Pilih contoh mode papan">
@@ -182,7 +181,7 @@
               </div>
               <div class="spec-tools-right">
                 <span class="live-chip" id="specStatusChip">Live · Tersinkron</span>
-                <button type="button" class="spec-filter-btn" id="specMyTasks" aria-pressed="false" title="Saring tugas yang menjadi PIC Anda">
+                <button type="button" class="spec-filter-btn" id="specMyTasks" aria-pressed="false" title="Saring tugas yang menjadi PIC Anda" hidden>
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                     <path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"></path>
                   </svg>
@@ -192,19 +191,19 @@
             </div>
             <div class="specimen-board-scroll">
               <div class="spec-board" id="specBoard" aria-live="polite">
-                <!-- Diisi oleh script.js; disalin ke noscript di bawah -->
+                <!-- Diisi oleh script.js. Isi awal di bawah ini tampil bila JavaScript nonaktif. -->
                 <div class="spec-col">
                   <div class="spec-col-head"><span>Belum Dikerjakan</span><span class="spec-col-count">3</span></div>
-                  <div class="spec-card prio-high"><div class="spec-card-title">Tulis skenario uji onboarding pengguna baru</div><div class="spec-card-meta"><span class="spec-due urgent">Besok</span></div><div class="spec-card-foot"><span class="spec-pic"><span class="avatar-dot a2">RK</span>Raka</span><span class="spec-comments">3</span></div></div>
-                  <div class="spec-card prio-low"><div class="spec-card-title">Siapkan mockup layar kosong aplikasi</div><div class="spec-card-meta"><span class="spec-due">6 Jan</span></div><div class="spec-card-foot"><span class="spec-pic"><span class="avatar-dot none">+</span>Belum ada PIC</span></div></div>
+                  <div class="spec-card prio-high"><div class="spec-card-title">Tulis skenario uji onboarding pengguna baru</div><div class="spec-card-meta"><span class="spec-prio prio-high">Prioritas: Tinggi</span><span class="spec-due urgent">Besok</span></div><div class="spec-card-foot"><span class="spec-pic"><span class="avatar-dot">RK</span>Raka</span><span class="spec-comments">3</span></div></div>
+                  <div class="spec-card prio-low"><div class="spec-card-title">Siapkan mockup layar kosong aplikasi</div><div class="spec-card-meta"><span class="spec-prio prio-low">Prioritas: Rendah</span><span class="spec-due">6 Jan</span></div><div class="spec-card-foot"><span class="spec-pic"><span class="avatar-dot none">+</span>Belum ada PIC</span></div></div>
                 </div>
                 <div class="spec-col">
                   <div class="spec-col-head"><span>Sedang Dikerjakan</span><span class="spec-col-count">2</span></div>
-                  <div class="spec-card prio-high"><div class="spec-card-title">Rapikan alur pendaftaran akun pengguna baru</div><div class="spec-card-meta"><span class="spec-due urgent">Hari ini</span></div><div class="spec-card-foot"><span class="spec-pic"><span class="avatar-dot a3">ND</span>Nadia</span><span class="spec-comments">6</span></div></div>
+                  <div class="spec-card prio-high"><div class="spec-card-title">Rapikan alur pendaftaran akun pengguna baru</div><div class="spec-card-meta"><span class="spec-prio prio-high">Prioritas: Tinggi</span><span class="spec-due urgent">Hari ini</span></div><div class="spec-card-foot"><span class="spec-pic"><span class="avatar-dot">ND</span>Nadia</span><span class="spec-comments">6</span></div></div>
                 </div>
                 <div class="spec-col">
                   <div class="spec-col-head"><span>Selesai</span><span class="spec-col-count">1</span></div>
-                  <div class="spec-card prio-high"><div class="spec-card-title">Rilis FishFlow v1.8.0 untuk Windows &amp; Linux</div><div class="spec-card-meta"><span class="spec-due">29 Des</span></div><div class="spec-card-foot"><span class="spec-pic"><span class="avatar-dot">SY</span>Saya</span></div></div>
+                  <div class="spec-card prio-high"><div class="spec-card-title">Rilis FishFlow v1.8.0 untuk Windows &amp; Linux</div><div class="spec-card-meta"><span class="spec-prio prio-high">Prioritas: Tinggi</span><span class="spec-due">29 Des</span></div><div class="spec-card-foot"><span class="spec-pic"><span class="avatar-dot">SY</span>Saya</span></div></div>
                 </div>
               </div>
             </div>
@@ -228,7 +227,7 @@
           <div class="section-head-main">
             <h2>Sendiri di semua perangkat. Bersama tim saat dibutuhkan.</h2>
             <p class="section-sub">
-              Sekali login, Anda otomatis mendapat satu Papan Pribadi di cloud yang bisa dibuka dari Windows, browser, maupun HP. Papan tim (Grup Cloud) tetap ruang terpisah — tugas pribadi Anda tidak pernah otomatis masuk ke papan bersama.
+              Sekali login, Anda otomatis mendapat satu Papan Pribadi di cloud yang bisa dibuka dari Windows, browser, maupun HP. Papan tim (Grup Cloud) tetap ruang terpisah: tugas pribadi Anda tidak pernah otomatis masuk ke papan bersama.
             </p>
           </div>
         </div>
@@ -238,14 +237,14 @@
             <div class="mode-eyebrow">Mode 01 · Milik Anda, tersinkron</div>
             <h3>Papan Pribadi Cloud</h3>
             <p>
-              Login dengan Google dan papan pribadi Anda langsung tersedia — di aplikasi Windows, di browser, dan di HP. Semua perubahan tersinkron real-time ke server FishFlow.
+              Login dengan Google dan papan pribadi Anda langsung tersedia di aplikasi Windows, di browser, dan di HP. Semua perubahan tersinkron real-time ke server FishFlow.
             </p>
             <dl class="spec-list">
-              <div><dt>Penyimpanan</dt><dd>Cloud FishFlow (realfish.biz.id) — ikut ke mana pun Anda login</dd></div>
+              <div><dt>Penyimpanan</dt><dd>Cloud FishFlow (realfish.biz.id), ikut ke mana pun Anda login</dd></div>
               <div><dt>Login</dt><dd>Sekali login Google, papan pribadi otomatis dibuatkan</dd></div>
               <div><dt>Akses</dt><dd>Aplikasi Windows, web app, dan PWA di layar utama HP</dd></div>
-              <div><dt>Batasan peran</dt><dd>Tidak ada — papan selalu 100% milik Anda</dd></div>
-              <div><dt>Privasi</dt><dd>Tidak punya kode undangan — tidak bisa diakses orang lain, tidak bisa ditinggalkan atau dihapus</dd></div>
+              <div><dt>Batasan peran</dt><dd>Tidak ada, papan selalu 100% milik Anda</dd></div>
+              <div><dt>Privasi</dt><dd>Tidak punya kode undangan, tidak bisa diakses orang lain, tidak bisa ditinggalkan atau dihapus</dd></div>
             </dl>
             <p class="mode-note">
               Pernah mencatat tugas di papan lokal offline? Buka <strong>Kelola Grup</strong> di papan pribadi cloud lalu pakai <strong>Gabungkan Task Lokal</strong> untuk memindahkannya sekali klik.
@@ -261,12 +260,12 @@
 
             <div class="flow-diagram" aria-label="Alur bergabung Grup Cloud">
               <div class="flow-row">
-                <div class="flow-code">Kode Anggota Tim<small>Dibagikan Admin / Ketua Tim — contoh: K7M2QX</small></div>
+                <div class="flow-code">Kode Anggota Tim<small>Dibagikan Admin / Ketua Tim, contoh: K7M2QX</small></div>
                 <span class="flow-arrow" aria-hidden="true">───▶</span>
                 <span class="flow-role">Masuk sebagai Anggota Tim</span>
               </div>
               <div class="flow-row">
-                <div class="flow-code">Kode Pengamat (Hanya Lihat)<small>Kode terpisah — cocok untuk klien atau atasan</small></div>
+                <div class="flow-code">Kode Pengamat (Hanya Lihat)<small>Kode terpisah, cocok untuk klien atau atasan</small></div>
                 <span class="flow-arrow" aria-hidden="true">───▶</span>
                 <span class="flow-role viewer">Masuk sebagai Pengamat</span>
               </div>
@@ -276,7 +275,7 @@
               <div><dt>Autentikasi</dt><dd>Masuk dengan Google (OAuth PKCE loopback di desktop, redirect di web)</dd></div>
               <div><dt>Server resmi</dt><dd><code>https://api.realfish.biz.id</code> (bisa diganti server pribadi)</dd></div>
               <div><dt>Yang tersinkron</dt><dd>Tugas, PIC, status, komentar progres, chat grup, dan log aktivitas</dd></div>
-              <div><dt>Kontrol akses</dt><dd>Diperiksa di server untuk HTTP &amp; WebSocket — permintaan di luar izin ditolak (HTTP 403)</dd></div>
+              <div><dt>Kontrol akses</dt><dd>Diperiksa di server untuk HTTP &amp; WebSocket; permintaan di luar izin ditolak (HTTP 403)</dd></div>
             </dl>
             <p class="mode-note">
               Saat login pertama, FishFlow membuka panduan interaktif 8 langkah. Anda tetap bisa mengklik papan selama panduan berjalan.
@@ -297,7 +296,7 @@
           <div class="section-head-main">
             <h2>Tabel Aturan Izin</h2>
             <p class="section-sub">
-              Empat peran di Grup Cloud punya batas kewenangan yang tegas. Tabel di bawah mengikuti persis aturan yang ditegakkan server FishFlow — tombol yang tersembunyi di aplikasi bukan satu-satunya penjaganya.
+              Empat peran di Grup Cloud punya batas kewenangan yang tegas. Tabel di bawah mengikuti persis aturan yang ditegakkan server FishFlow: tombol yang tersembunyi di aplikasi bukan satu-satunya penjaganya.
             </p>
           </div>
         </div>
@@ -390,7 +389,7 @@
                 <th scope="row" class="col-cap">Menandai tugas Selesai dengan bukti &amp; komentar<small>Dialog Bukti Penyelesaian di semua jalur</small></th>
                 <td class="col-owner"><span class="perm-state perm-yes">Ya</span><span class="perm-cell-note">Komentar wajib; lampiran file/tautan wajib bila pengaturan bukti aktif</span></td>
                 <td class="col-lead"><span class="perm-state perm-yes">Ya</span><span class="perm-cell-note">Komentar wajib; lampiran file/tautan wajib bila pengaturan bukti aktif</span></td>
-                <td class="col-staff"><span class="perm-state perm-part">Terbatas</span><span class="perm-cell-note">Tugas tanpa PIC atau yang Anda PIC-nya (dan bukan jika Persetujuan Selesai aktif) — tetap wajib komentar + bukti.</span></td>
+                <td class="col-staff"><span class="perm-state perm-part">Terbatas</span><span class="perm-cell-note">Tugas tanpa PIC atau yang Anda PIC-nya (dan bukan jika Persetujuan Selesai aktif), tetap wajib komentar + bukti.</span></td>
                 <td class="col-viewer"><span class="perm-state perm-no">Tidak</span></td>
               </tr>
               <tr data-cat="task">
@@ -450,7 +449,7 @@
                 <th scope="row" class="col-cap">Persetujuan pindah ke Selesai<small>Pengaturan <code>requireDoneApproval</code> (default: nonaktif)</small></th>
                 <td class="col-owner"><span class="perm-state perm-yes">Ya</span><span class="perm-cell-note">Juga mengatur <code>requireDoneProof</code> (default aktif). Bebas memindahkan tugas ke Selesai dengan bukti.</span></td>
                 <td class="col-lead"><span class="perm-state perm-yes">Ya</span><span class="perm-cell-note">Juga mengatur <code>requireDoneProof</code> (default aktif). Bebas memindahkan tugas ke Selesai dengan bukti.</span></td>
-                <td class="col-staff"><span class="perm-state perm-part">Ikut aturan</span><span class="perm-cell-note">Jika aktif, Anggota Tim tidak bisa memindahkan tugas ke Selesai — tetapi <code>todo ↔ in_progress</code> tetap boleh.</span></td>
+                <td class="col-staff"><span class="perm-state perm-part">Ikut aturan</span><span class="perm-cell-note">Jika aktif, Anggota Tim tidak bisa memindahkan tugas ke Selesai, tetapi <code>todo ↔ in_progress</code> tetap boleh.</span></td>
                 <td class="col-viewer"><span class="perm-state perm-no">Tidak</span><span class="perm-cell-note">Tidak bisa mengubah pengaturan</span></td>
               </tr>
 
@@ -514,14 +513,14 @@
             <div class="mono-tag">pengguna tunggal · akses penuh</div>
           </div>
           <p>
-            Tabel di atas hanya berlaku untuk <strong>Grup Cloud</strong>. Di Papan Pribadi — baik versi cloud maupun mode offline — tidak ada peran dan tidak ada batasan izin: Anda bebas membuat, mengedit, menggeser, mengurutkan kolom, dan menghapus tugas tanpa batasan, karena datanya hanya milik Anda.
+            Tabel di atas hanya berlaku untuk <strong>Grup Cloud</strong>. Di Papan Pribadi, baik versi cloud maupun mode offline, tidak ada peran dan tidak ada batasan izin: Anda bebas membuat, mengedit, menggeser, mengurutkan kolom, dan menghapus tugas tanpa batasan, karena datanya hanya milik Anda.
           </p>
         </div>
 
         <div class="perm-footnotes">
           <div class="footnote-item">
             <h4>Server tidak percaya klaim klien</h4>
-            <p>Nama penulis komentar, nama pembuat pesan, dan isi log aktivitas selalu diambil dari sesi login yang terverifikasi di server — bukan dari teks yang dikirim aplikasi. Jadi identitas tindakan tidak bisa dipalsukan lewat request buatan sendiri.</p>
+            <p>Nama penulis komentar, nama pembuat pesan, dan isi log aktivitas selalu diambil dari sesi login yang terverifikasi di server, bukan dari teks yang dikirim aplikasi. Jadi identitas tindakan tidak bisa dipalsukan lewat request buatan sendiri.</p>
           </div>
           <div class="footnote-item">
             <h4>Kode undangan lama langsung hangus saat diganti</h4>
@@ -545,7 +544,7 @@
           </div>
           <div class="section-head-main">
             <h2>Detail kecil yang mengurangi friksi harian.</h2>
-            <p class="section-sub">Dibangun dengan Tauri 2, React, dan Rust — ringan di jendela desktop, cepat digeser, dan tetap terbaca walau jendela diperkecil.</p>
+            <p class="section-sub">Dibangun dengan Tauri 2, React, dan Rust: ringan di jendela desktop, cepat digeser, dan tetap terbaca walau jendela diperkecil.</p>
           </div>
         </div>
 
@@ -567,7 +566,7 @@
               <span>Konteks tetap menempel di kartu</span>
             </div>
             <p class="ledger-body">
-              Tidak perlu pindah ke chat eksternal hanya untuk menanyakan progres. Buka detail kartu untuk menulis update di bagian <em>Komentar &amp; Progres</em> (maksimal 1.000 karakter). Semua anggota grup — termasuk Pengamat — bisa ikut menulis dan melihatnya secara real-time.
+              Tidak perlu pindah ke chat eksternal hanya untuk menanyakan progres. Buka detail kartu untuk menulis update di bagian <em>Komentar &amp; Progres</em> (maksimal 1.000 karakter). Semua anggota grup, termasuk Pengamat, bisa ikut menulis dan melihatnya secara real-time.
             </p>
           </div>
           <div class="ledger-row">
@@ -577,7 +576,7 @@
               <span>Peran pengirim langsung terlihat</span>
             </div>
             <p class="ledger-body">
-              Tiap pesan di chat grup menampilkan <strong>badge peran pengirim</strong> (Admin, Ketua Tim, Anggota Tim, atau Pengamat) lengkap dengan warna pembeda sehingga instruksi tim mudah dikenali sekilas. Tab <strong>Log Aktivitas</strong> mencatat siapa menambah, mengubah, atau memindahkan tugas — identitasnya selalu disusun server dari sesi terverifikasi.
+              Tiap pesan di chat grup menampilkan <strong>badge peran pengirim</strong> (Admin, Ketua Tim, Anggota Tim, atau Pengamat) lengkap dengan warna pembeda sehingga instruksi tim mudah dikenali sekilas. Tab <strong>Log Aktivitas</strong> mencatat siapa menambah, mengubah, atau memindahkan tugas; identitasnya selalu disusun server dari sesi terverifikasi.
             </p>
           </div>
           <div class="ledger-row">
@@ -597,7 +596,7 @@
               <span>Bagikan tautan, klik, langsung terisi</span>
             </div>
             <p class="ledger-body">
-              Admin dan Ketua Tim bisa menyalin <strong>tautan undangan web</strong> (<code>realfish.biz.id/join?code=...</code>) atau tautan aplikasi langsung (<code>fishflow://join/KODE</code>) dari menu Kelola Grup. Anggota yang membuka tautan itu masuk ke <strong>panel Gabung Grup dengan kode otomatis terisi</strong> — lengkap dengan pratinjau nama grup dan peran. Kartu tugas kini menampilkan label eksplisit <strong>Prioritas: ...</strong> dan aksen list biru-hijau yang tegas di atas base putih.
+              Admin dan Ketua Tim bisa menyalin <strong>tautan undangan web</strong> (<code>realfish.biz.id/join?code=...</code>) atau tautan aplikasi langsung (<code>fishflow://join/KODE</code>) dari menu Kelola Grup. Anggota yang membuka tautan itu masuk ke <strong>panel Gabung Grup dengan kode otomatis terisi</strong>, lengkap dengan pratinjau nama grup dan peran. Kartu tugas kini menampilkan label eksplisit <strong>Prioritas: ...</strong> dan aksen list biru-hijau yang tegas di atas base putih.
             </p>
           </div>
           <div class="ledger-row">
@@ -627,7 +626,7 @@
               <span>Selesai harus bisa dibuktikan</span>
             </div>
             <p class="ledger-body">
-              Setiap upaya memindahkan tugas ke kolom Selesai — lewat checkbox kartu, menu <strong>...</strong>, dropdown Status, maupun seret-lepas — membuka dialog <strong>Selesaikan Tugas dengan Bukti</strong>. Komentar hasil kerja selalu wajib, ditambah lampiran <strong>file</strong> (maks. 3 file, masing-masing ≤ 2 MB) atau <strong>tautan</strong> http/https bila pengaturan <em>Wajib bukti &amp; komentar saat Selesai</em> aktif (default). Bukti tampil di kartu dan dialog detail sehingga anggota tim bisa melihat atau mengunduhnya. Di Papan Pribadi, bukti tersimpan di database lokal dan tetap ada setelah aplikasi dibuka ulang.
+              Setiap upaya memindahkan tugas ke kolom Selesai, lewat checkbox kartu, menu <strong>...</strong>, dropdown Status, maupun seret-lepas, membuka dialog <strong>Selesaikan Tugas dengan Bukti</strong>. Komentar hasil kerja selalu wajib, ditambah lampiran <strong>file</strong> (maks. 3 file, masing-masing ≤ 2 MB) atau <strong>tautan</strong> http/https bila pengaturan <em>Wajib bukti &amp; komentar saat Selesai</em> aktif (default). Bukti tampil di kartu dan dialog detail sehingga anggota tim bisa melihat atau mengunduhnya. Di Papan Pribadi, bukti tersimpan di database lokal dan tetap ada setelah aplikasi dibuka ulang.
             </p>
           </div>
         </div>
@@ -712,7 +711,7 @@
               <div>
                 <div class="pkg-name">Linux · Universal (.AppImage)</div>
                 <div class="pkg-file">FishFlow_1.8.0_amd64.AppImage · 78,8 MB</div>
-                <div class="pkg-desc">Jalankan langsung tanpa instalasi — <code>chmod +x</code> lalu klik dua kali. Cocok untuk distro Linux x64 apa pun.</div>
+                <div class="pkg-desc">Jalankan langsung tanpa instalasi: <code>chmod +x</code> lalu klik dua kali. Cocok untuk distro Linux x64 apa pun.</div>
               </div>
               <a class="btn btn-dark-outline" href="https://github.com/dikkyzzz/fishflow/releases/download/v1.8.0/FishFlow_1.8.0_amd64.AppImage">Unduh .AppImage</a>
             </div>
